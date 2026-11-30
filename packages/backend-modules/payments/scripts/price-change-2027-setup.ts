@@ -332,9 +332,33 @@ async function changeCoupons(stripe: Stripe, company: CompanyName, changes: Coup
       continue
     }
 
+    // coupons already created by an earlier run (re-runs must not duplicate)
+    const replacedBy = new Map<string, string>()
+    for await (const c of stripe.coupons.list({ limit: 100 })) {
+      if (c.metadata?.campaign === METADATA.campaign && c.metadata?.replaces)
+        replacedBy.set(c.metadata.replaces, assertMode(c).id)
+    }
+
     const newIds: string[] = []
     for (const couponId of couponIds) {
-      const old = assertMode(await stripe.coupons.retrieve(couponId))
+      const existing = replacedBy.get(couponId)
+      if (existing) {
+        log(company, `coupon ${couponId} already replaced by ${existing} – skipping`)
+        newIds.push(existing)
+        continue
+      }
+      const old = await stripe.coupons
+        .retrieve(couponId)
+        .then(assertMode)
+        .catch((e: { code?: string }) => {
+          if (e?.code === 'resource_missing') return null
+          throw e
+        })
+      if (!old) {
+        log(company, `coupon ${couponId} (${change.envVar}) not found – skipping`)
+        newIds.push(couponId)
+        continue
+      }
       if (old.amount_off === null) {
         log(company, `coupon ${old.id} is not amount_off – skipping`)
         newIds.push(old.id)
