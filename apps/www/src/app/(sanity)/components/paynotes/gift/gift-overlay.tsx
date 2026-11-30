@@ -21,7 +21,6 @@ function GiftOverlayDialog() {
     <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
       <Dialog.Portal>
         <Dialog.Overlay
-          data-theme='light'
           className={css({
             backgroundColor: 'overlayBlocking',
             position: 'fixed',
@@ -80,7 +79,7 @@ function GiftOverlayDialog() {
               <div className={css({ width: '108px', mb: '4' })}>
                 <Logo />
               </div>
-              <img width={82} height='auto' src='/static/regwall/gift.svg' />
+              <img width={82} height='auto' src='/regwall/gift.svg' />
               <Dialog.Title asChild>
                 <h2
                   className={css({
