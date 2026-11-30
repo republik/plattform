@@ -249,15 +249,14 @@ function Content({ children, title, className, style }: MenuContentProps) {
 
   return (
     <Dialog.Portal>
-      <Dialog.Overlay
-        className={cx(
-          drawerOverlayStyle,
-          isIOSApp && iosAppSafeAreaBottomPaddingStyle,
-        )}
-      >
+      <Dialog.Overlay className={drawerOverlayStyle}>
         <Dialog.Content
           aria-describedby={undefined}
-          className={cx(drawerContentStyle, className)}
+          className={cx(
+            drawerContentStyle,
+            className,
+            isIOSApp && iosAppSafeAreaBottomPaddingStyle,
+          )}
         >
           <div className={drawerScrollStyle}>
             <div className={drawerHandleStyle} />

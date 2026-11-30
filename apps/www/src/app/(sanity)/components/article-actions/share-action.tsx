@@ -109,10 +109,9 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
               </Menu.Item>
             ))}
             <div
-              data-theme='dark'
               className={css({
-                backgroundColor: 'background',
-                color: 'text',
+                backgroundColor: 'text',
+                color: 'background',
                 padding: '4',
                 display: 'flex',
                 flexDirection: 'row',
@@ -123,7 +122,6 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
               onClick={() => setShowGiftAction(true)}
             >
               <div
-                data-theme='light'
                 className={css({
                   backgroundColor: 'background',
                   color: 'text',
@@ -143,6 +141,19 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
                 </p>
               </div>
             </div>
+            {/* Just a trick to extend the black over the variable padding of the bottom sheet of the responsive menu */}
+            <div
+              className={css({
+                backgroundColor: 'text',
+                position: 'absolute',
+                height: '60px',
+                left: '0',
+                right: '0',
+                md: {
+                  height: '2',
+                },
+              })}
+            />
           </>
         )}
       </Menu.Content>
