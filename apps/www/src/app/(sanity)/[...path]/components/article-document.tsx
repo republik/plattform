@@ -130,6 +130,7 @@ export default async function ArticleDocument({
           ) : (
             <>
               <ContentWall
+                documentId={article._id}
                 readingAccess={readingAccess}
                 excerpt={
                   <ArticlePortableText value={article.content?.slice(0, 3)} />

@@ -261,6 +261,13 @@ export const presetRepublik = definePreset({
               _dark: 'rgba(255,255,255,0.08)',
             },
           },
+          overlayBlocking: {
+            value: {
+              base: 'rgba(0,0,0,0.7)',
+              _light: 'rgba(0,0,0,0.7)',
+              _dark: 'rgba(0,0,0,0.8)',
+            },
+          },
           error: {
             value: { base: '#dc2626', _light: '#dc2626', _dark: '#dc2626' },
           },

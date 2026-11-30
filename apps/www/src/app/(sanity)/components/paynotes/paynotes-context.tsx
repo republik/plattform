@@ -14,7 +14,6 @@ import {
 } from 'next/navigation'
 import { createContext, Suspense, useContext, useEffect, useState } from 'react'
 import { updateArticleMetering } from './article-metering'
-import { useGiftAccess } from './use-gift-access'
 
 export type PaynoteKindType =
   | null
@@ -124,10 +123,12 @@ export const PaynotesProvider = ({ children }) => {
     useState<Article['readingAccess']>('REGWALL')
 
   const [giftDocumentId, setGiftDocumentId] = useState<string | null>(null)
-  const { hasGiftAccess, giftExpired } = useGiftAccess(
+  /*const { hasGiftAccess, giftExpired } = useGiftAccess(
     searchParams?.get('gift') ?? null,
     giftDocumentId,
-  )
+  )*/
+  const hasGiftAccess = true
+  const giftExpired = false
 
   const isCampaignActive = campaign?.isActive
 

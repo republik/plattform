@@ -13,25 +13,40 @@ import { ReactNode, useEffect } from 'react'
 export function ContentWall({
   readingAccess,
   excerpt,
+  documentId,
   fullContent,
 }: {
   readingAccess: Article['readingAccess']
   excerpt: ReactNode
+  documentId: string
   fullContent: ReactNode
 }) {
-  const { setDocumentTypeForPaynotes, setReadingAccess, hasPaywall } =
-    usePaynotes()
+  const {
+    setDocumentTypeForPaynotes,
+    setReadingAccess,
+    setGiftDocumentId,
+    hasPaywall,
+  } = usePaynotes()
   const pathname = usePathname()
 
   useEffect(() => {
     setDocumentTypeForPaynotes('article')
     setReadingAccess(readingAccess)
+    setGiftDocumentId(documentId)
     // reset when navigating away
     return () => {
       setDocumentTypeForPaynotes(null)
       setReadingAccess('REGWALL')
+      setGiftDocumentId(null)
     }
-  }, [readingAccess, pathname, setDocumentTypeForPaynotes, setReadingAccess])
+  }, [
+    readingAccess,
+    documentId,
+    pathname,
+    setDocumentTypeForPaynotes,
+    setReadingAccess,
+    setGiftDocumentId,
+  ])
 
   return (
     <>

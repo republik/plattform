@@ -21,7 +21,11 @@ function PaynoteInline() {
   const isHerbst26 = isHerbst26Active()
 
   // During the Herbst-26 special the inline paynote runs alongside the overlay.
-  if (paynoteKind !== 'PAYNOTE_INLINE' && paynoteKind !== 'HERBST26') {
+  if (
+    paynoteKind !== 'PAYNOTE_INLINE' &&
+    paynoteKind !== 'HERBST26' &&
+    paynoteKind !== 'GIFT_PAYNOTE'
+  ) {
     return null
   }
 
