@@ -100,7 +100,7 @@ const PLAN: CompanyPlan[] = [
     ],
     newPromos: [
       // December transition discount (decided): first year at most 240 (260 - 20)
-      { code: 'PREIS2026', couponName: 'Bisheriger Preis bis 31.12.', amountOff: 20_00, expiresAt: TRANSITION_EXPIRES_AT },
+      { code: 'PREIS2026', couponName: 'Alter Beitrag bis 31.12.', amountOff: 20_00, expiresAt: TRANSITION_EXPIRES_AT },
     ],
   },
   {
@@ -117,7 +117,7 @@ const PLAN: CompanyPlan[] = [
     ],
     newPromos: [
       // December transition discount (decided): first month at most 22 (24 - 2)
-      { code: 'PREIS2026', couponName: 'Bisheriger Preis bis 31.12.', amountOff: 2_00, expiresAt: TRANSITION_EXPIRES_AT },
+      { code: 'PREIS2026', couponName: 'Alter Beitrag bis 31.12.', amountOff: 2_00, expiresAt: TRANSITION_EXPIRES_AT },
     ],
   },
 ]
