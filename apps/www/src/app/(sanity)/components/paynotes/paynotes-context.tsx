@@ -27,14 +27,14 @@ export type PaynoteKindType =
   | 'CAMPAIGN_PAYNOTE'
   | 'CAMPAIGN_PAYWALL'
   | 'CAMPAIGN_BANNER' // not a paynote per se, but logic depends on the same params
-  | 'GIFT_PAYNOTE' // article unlocked by a gift link
-  | 'GIFT_EXPIRED' // gift link ran out
+  | 'GIFT_PAYNOTE'
+  | 'GIFT_REGWALL'
 
 const PAYWALL_KINDS: PaynoteKindType[] = [
   'REGWALL',
   'PAYWALL',
   'CAMPAIGN_PAYWALL',
-  'GIFT_EXPIRED',
+  'GIFT_REGWALL',
 ]
 
 type DocumentType = null | 'article' | 'discussion' | 'page'
@@ -125,8 +125,8 @@ export const PaynotesProvider = ({ children }) => {
     searchParams?.get('gift') ?? null,
     giftDocumentId,
   )*/
-  const hasGiftAccess = true
-  const giftExpired = false
+  const hasGiftAccess = false
+  const giftExpired = true
 
   const isCampaignActive = campaign?.isActive
 
@@ -173,7 +173,7 @@ export const PaynotesProvider = ({ children }) => {
     }
     // gift link redeemed here once, but the 14 days are up: wall the text
     if (giftExpired) {
-      return setPaynoteKind('GIFT_EXPIRED')
+      return setPaynoteKind('GIFT_REGWALL')
     }
 
     // dialog page: we show a special paynote

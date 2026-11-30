@@ -1,4 +1,5 @@
 import CampaignPaynote from '@/app/(sanity)/components/paynotes/campaign/campaign-paynote'
+import { ExpiredGiftRegwall } from '@/app/(sanity)/components/paynotes/gift/expired-gift-regwall'
 import { GiftOverlay } from '@/app/(sanity)/components/paynotes/gift/gift-overlay'
 import { PaynoteOverlay } from '@/app/(sanity)/components/paynotes/paynote/paynote-overlay'
 import { PaynotesProvider } from '@/app/(sanity)/components/paynotes/paynotes-context'
@@ -80,6 +81,7 @@ export default async function RootLayout({
                           <SyncUTMToSessionStorage />
                           <PaynoteOverlay />
                           <GiftOverlay />
+                          <ExpiredGiftRegwall />
                           <CampaignPaynote />
                         </PaynotesProvider>
                       </AudioProvider>
