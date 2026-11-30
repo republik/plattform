@@ -1,13 +1,9 @@
 'use client'
 
-import {
-  HERBST26_HEADLINE,
-  isHerbst26Active,
-} from '@/app/(sanity)/components/paynotes/herbst26'
 import { Offers } from '@/app/(sanity)/components/paynotes/paynote/paynote-offers'
 import { EventTrackingContext } from '@/app/lib/analytics/event-tracking'
 import { useMe } from '@/lib/context/MeContext'
-import { css, cx } from '@republik/theme/css'
+import { css } from '@republik/theme/css'
 import { StructuredText } from 'react-datocms/structured-text'
 import { getMeteringData } from '../article-metering'
 import { usePaynotes } from '../paynotes-context'
@@ -18,33 +14,18 @@ function PaynoteInline() {
   const { paynoteKind } = usePaynotes()
   const paynotes = usePaynoteVariants()
   const { trialStatus } = useMe()
-  const isHerbst26 = isHerbst26Active()
 
-  // During the Herbst-26 special the inline paynote runs alongside the overlay.
-  if (
-    paynoteKind !== 'PAYNOTE_INLINE' &&
-    paynoteKind !== 'HERBST26' &&
-    paynoteKind !== 'GIFT_PAYNOTE'
-  ) {
+  if (paynoteKind !== 'PAYNOTE_INLINE') {
     return null
   }
 
-  // Outside the window this is exactly the previous `if (!paynotes)` guard.
-  if (!isHerbst26 && !paynotes) {
+  if (!paynotes) {
     return null
   }
 
-  const paynote = paynotes?.paynote
+  const { paynote } = paynotes
 
-  // Herbst-26 special: fixed copy, the CMS paynote is not used and we don't
-  // wait for it either.
-  const showCmsPaynote = !isHerbst26 && !!paynote
-  const title = isHerbst26 ? HERBST26_HEADLINE : paynote?.title
-
-  // Both branches are literal css() calls so Panda can extract them statically.
-  const accentBackground = isHerbst26
-    ? css({ backgroundColor: 'text.marketingAccent' })
-    : css({ backgroundColor: 'background.marketingAccent' })
+  const paynoteVariantForAnalytics = paynote.title
 
   return (
     <EventTrackingContext category='PaynoteInline'>
@@ -71,7 +52,7 @@ function PaynoteInline() {
             gap: '4',
           })}
         >
-          {showCmsPaynote && <PaynoteAuthor author={paynote.author} />}
+          <PaynoteAuthor author={paynote.author} />
 
           <h2
             className={css({
@@ -80,43 +61,34 @@ function PaynoteInline() {
             })}
           >
             <span
-              className={cx(
-                accentBackground,
-                css({
-                  boxDecorationBreak: 'clone',
-                  px: '1',
-                  ml: '-0.5',
-                  position: 'relative',
-                }),
-              )}
+              className={css({
+                boxDecorationBreak: 'clone',
+                px: '1',
+                backgroundColor: 'background.marketingAccent',
+                ml: '-0.5',
+                position: 'relative',
+              })}
             >
-              {title}
+              {paynote?.title}
             </span>
           </h2>
 
-          {showCmsPaynote ? (
-            <div
-              className={css({
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '4',
-                pb: '4',
-                fontSize: 18,
-              })}
-            >
-              <StructuredText data={paynote?.message.value}></StructuredText>
-            </div>
-          ) : null}
+          <div
+            className={css({
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4',
+              pb: '4',
+              fontSize: 18,
+            })}
+          >
+            <StructuredText data={paynote?.message.value}></StructuredText>
+          </div>
 
           <Offers
             additionalShopParams={{
-              // NOTE: the non-special value below is a pre-existing
-              // copy-paste bug; during the special both surfaces are live at
-              // once, so they have to be distinguishable.
-              rep_ui_component: isHerbst26
-                ? 'paynote-inline'
-                : 'paynote-overlay',
-              rep_paynote_title: title,
+              rep_ui_component: 'paynote-overlay',
+              rep_paynote_title: paynoteVariantForAnalytics,
               rep_trial_status: trialStatus,
               ...getMeteringData('rep_'),
             }}

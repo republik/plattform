@@ -1,12 +1,8 @@
 'use client'
 
 import { Offers } from '@/app/(sanity)/components/paynotes/paynote/paynote-offers'
-import {
-  HERBST26_HEADLINE,
-  HERBST26_MINI_NOTE,
-  isHerbst26Active,
-} from '@/app/(sanity)/components/paynotes/herbst26'
 import { usePaynotes } from '@/app/(sanity)/components/paynotes/paynotes-context'
+import Link from '@/app/components/ui/link'
 import {
   EventTrackingContext,
   useTrackEvent,
@@ -19,7 +15,6 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { IconExpandMore } from '@republik/icons'
 import { css } from '@republik/theme/css'
 import { useMotionValueEvent, useScroll } from 'motion/react'
-import Link from '@/app/components/ui/link'
 import { usePathname } from 'next/navigation'
 import { Fragment, useEffect, useState } from 'react'
 import { StructuredText } from 'react-datocms/structured-text'
@@ -100,7 +95,6 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
   const { me, trialStatus } = useMe()
   const { setPaynoteInlineHeight } = usePaynotes()
   const { scrollYProgress } = useScroll()
-  const isHerbst26 = isHerbst26Active()
 
   useMotionValueEvent(scrollYProgress, 'change', (progress) => {
     if (progress > ARTICLE_SCROLL_THRESHOLD) {
@@ -116,47 +110,26 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
   })
 
   useEffect(() => {
-    if ((paynotes || isHerbst26) && scrollThresholdReached) {
+    if (paynotes && scrollThresholdReached) {
       if (isExpanded) {
         setVariant('paynote')
         setExpanded(true)
         trackEvent({
           action: 'Opened on scroll',
-          paynoteTitle: isHerbst26
-            ? HERBST26_HEADLINE
-            : paynotes?.paynote.title,
+          paynoteTitle: paynotes?.paynote.title,
         })
       }
     }
-  }, [isExpanded, scrollThresholdReached, trackEvent, paynotes, isHerbst26])
+  }, [isExpanded, scrollThresholdReached, trackEvent, paynotes])
 
-  const paynote = paynotes?.paynote
-
-  // Herbst-26 special: fixed copy everywhere, the CMS paynote is not used and
-  // we don't wait for it either.
-  const title = isHerbst26 ? HERBST26_HEADLINE : paynote?.title
-  const miniMessage = isHerbst26
-    ? HERBST26_MINI_NOTE
-    : paynotes?.miniPaynote.message
-
-  // Outside the window this is exactly the previous `if (!paynotes)` guard.
-  if (!isHerbst26 && !paynotes) {
+  if (!paynotes) {
     return null
   }
 
-  const showCmsPaynote = !isHerbst26 && variant === 'paynote' && !!paynote
+  const { paynote, miniPaynote } = paynotes
 
-  const paynoteVariantForAnalytics = isHerbst26
-    ? HERBST26_MINI_NOTE
-    : variant === 'paynote'
-    ? paynote?.title
-    : miniMessage
-
-  const trackedPaynoteTitle = isHerbst26
-    ? HERBST26_HEADLINE
-    : variant === 'paynote'
-    ? paynote?.title
-    : undefined
+  const paynoteVariantForAnalytics =
+    variant === 'paynote' ? paynote.title : miniPaynote.message
 
   return (
     <Dialog.Root open={expanded} onOpenChange={setExpanded}>
@@ -185,7 +158,7 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
         })}
       >
         <MiniPaynoteMessage
-          message={miniMessage}
+          message={miniPaynote.message}
           onClick={() => {
             setVariant('offers-only')
             trackEvent({ action: 'Opened on click' })
@@ -216,13 +189,13 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
             onEscapeKeyDown={() =>
               trackEvent({
                 action: 'Closed via escape key',
-                paynoteTitle: trackedPaynoteTitle,
+                paynoteTitle: variant === 'paynote' ? paynote.title : undefined,
               })
             }
             onPointerDownOutside={() =>
               trackEvent({
                 action: 'Closed via click outside',
-                paynoteTitle: trackedPaynoteTitle,
+                paynoteTitle: variant === 'paynote' ? paynote.title : undefined,
               })
             }
             aria-describedby={undefined}
@@ -254,7 +227,9 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
                 gap: '4',
               })}
             >
-              {showCmsPaynote && <PaynoteAuthor author={paynote.author} />}
+              {variant === 'paynote' && (
+                <PaynoteAuthor author={paynote.author} />
+              )}
 
               <Dialog.Title asChild>
                 <h2
@@ -263,17 +238,17 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
                     lineHeight: 1.4,
                   })}
                 >
-                  {isHerbst26 || variant === 'paynote' ? (
+                  {variant === 'paynote' ? (
                     <span
                       className={css({
-                        backgroundColor: 'text.marketingAccent',
                         boxDecorationBreak: 'clone',
                         px: '1',
+                        backgroundColor: 'background.marketingAccent',
                         ml: '-0.5',
                         position: 'relative',
                       })}
                     >
-                      {title}
+                      {paynote?.title}
                     </span>
                   ) : (
                     <>Unterstützen Sie unab&shy;hängigen Journalismus</>
@@ -281,7 +256,7 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
                 </h2>
               </Dialog.Title>
 
-              {showCmsPaynote ? (
+              {variant === 'paynote' ? (
                 <div
                   className={css({
                     display: 'flex',
@@ -318,7 +293,8 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
                 onClick={() => {
                   trackEvent({
                     action: 'Closed via "Not now"',
-                    paynoteTitle: trackedPaynoteTitle,
+                    paynoteTitle:
+                      variant === 'paynote' ? paynote.title : undefined,
                   })
                 }}
               >
@@ -363,7 +339,8 @@ function PaynoteOverlayDialog({ isExpanded = false }) {
               onClick={() => {
                 trackEvent({
                   action: 'Closed via icon',
-                  paynoteTitle: trackedPaynoteTitle,
+                  paynoteTitle:
+                    variant === 'paynote' ? paynote.title : undefined,
                 })
               }}
             >
@@ -380,18 +357,11 @@ export function PaynoteOverlay() {
   const { paynoteKind } = usePaynotes()
   const pathname = usePathname()
 
-  const showOverlay =
-    paynoteKind === 'OVERLAY_OPEN' ||
-    paynoteKind === 'OVERLAY_CLOSED' ||
-    paynoteKind === 'HERBST26'
-
-  return showOverlay ? (
+  return paynoteKind === 'OVERLAY_OPEN' || paynoteKind === 'OVERLAY_CLOSED' ? (
     <EventTrackingContext category='PaynoteOverlay'>
       <PaynoteOverlayDialog
         key={pathname}
-        isExpanded={
-          paynoteKind === 'OVERLAY_OPEN' || paynoteKind === 'HERBST26'
-        }
+        isExpanded={paynoteKind === 'OVERLAY_OPEN'}
       />
     </EventTrackingContext>
   ) : null
