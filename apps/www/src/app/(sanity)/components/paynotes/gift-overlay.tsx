@@ -44,6 +44,7 @@ function GiftOverlayDialog() {
                 action: 'Closed via escape key',
               })
             }
+            onPointerDownOutside={(event) => event.preventDefault()}
             aria-describedby={undefined}
             className={css({
               position: 'relative',

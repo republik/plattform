@@ -7,6 +7,7 @@ import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
 import { usePlatformInformation } from '@/app/lib/hooks/usePlatformInformation'
 import { usePostMessage } from '@/app/lib/hooks/usePostMessage'
 import { PUBLIC_BASE_URL } from '@/lib/constants'
+import { useMe } from '@/lib/context/MeContext'
 import copyToClipboard from 'clipboard-copy'
 import { Gift, Link } from 'lucide-react'
 import { useState } from 'react'
@@ -85,6 +86,10 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
   const postMessage = usePostMessage()
   const trackEvent = useTrackEvent()
 
+  // Inactive until membership is known or for non-members
+  const { isMember, hasActiveMembership } = useMe()
+  const canGift = isMember && hasActiveMembership
+
   /*const [createToken, { data, loading, error }] = useMutation(
     CreateGiftArticleTokenDocument,
     { variables: { documentId } },
@@ -115,7 +120,7 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
     return (
       <button
         className={actionStyle}
-        disabled={loading}
+        disabled={loading || !canGift}
         onClick={async () => {
           const url = await mintLink()
           if (!url) {
@@ -144,7 +149,12 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
 
   return (
     <Menu.Root modal={false}>
-      <Menu.Trigger aria-label={GIFT_LABEL} className={actionStyle}>
+      <Menu.Trigger
+        aria-label={GIFT_LABEL}
+        className={actionStyle}
+        disabled={!canGift}
+        title={!canGift ? 'Nur für Mitglieder' : 'Beitrag verschenken'}
+      >
         <Gift size={ACTION_ICON_SIZE} />
         <span className={actionLabelStyle}>{GIFT_LABEL}</span>
       </Menu.Trigger>

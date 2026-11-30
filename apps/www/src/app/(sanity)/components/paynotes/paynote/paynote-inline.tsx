@@ -35,6 +35,11 @@ function PaynoteInline() {
           background: 'background.marketing',
           color: 'text',
           padding: '8',
+          mb: '-8',
+          gridColumn: 'full',
+          md: {
+            gridColumn: 'content',
+          },
           _print: {
             display: 'none',
           },
@@ -60,17 +65,7 @@ function PaynoteInline() {
               lineHeight: 1.4,
             })}
           >
-            <span
-              className={css({
-                boxDecorationBreak: 'clone',
-                px: '1',
-                backgroundColor: 'background.marketingAccent',
-                ml: '-0.5',
-                position: 'relative',
-              })}
-            >
-              {paynote?.title}
-            </span>
+            {paynote?.title}
           </h2>
 
           <div
