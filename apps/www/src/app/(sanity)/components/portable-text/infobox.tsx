@@ -37,9 +37,7 @@ const infoboxLayout = cva({
   },
   variants: {
     figureSize: {
-      S: {
-        '--image-width': '155px',
-      },
+      S: {},
       M: {
         '--image-width': '240px',
       },
@@ -68,7 +66,10 @@ export function InfoBox({
             }),
           )}
         >
-          <AsideImage image={image} />
+          <AsideImage
+            image={image}
+            width={figureSize === 'S' ? 155 : figureSize === 'M' ? 240 : 325}
+          />
         </div>
       )}
 
