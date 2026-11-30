@@ -130,11 +130,15 @@ export function lookupKeysForItems(items: PriceDefinition[]): string[] {
   )
 }
 
-/** The price for an item: its lookup key, otherwise its fallback lookup key */
+/**
+ * The price for an item: its lookup key, otherwise its fallback lookup key.
+ * No item (e.g. DONATION, a pick-your-price offer without items) → undefined.
+ */
 export function priceForItem<T extends { lookup_key: string | null }>(
   prices: T[],
-  item: PriceDefinition,
+  item: PriceDefinition | undefined,
 ): T | undefined {
+  if (!item) return undefined
   return (
     prices.find((p) => p.lookup_key === item.lookupKey) ??
     (item.fallbackLookupKey
