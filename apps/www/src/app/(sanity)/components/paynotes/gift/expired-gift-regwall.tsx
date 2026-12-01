@@ -33,7 +33,7 @@ function GiftExpiredHeader() {
           src={`${CDN_FRONTEND_BASE_URL}/static/regwall/gift.svg`}
         />
       </div>
-      <h2>Der Zugang zu diesem Artikel ist abgelaufen.</h2>
+      <h2>{t('paynotes/gift/expired/title')}</h2>
       <div className={css({ textStyle: 'airy' })}>
         <p
           dangerouslySetInnerHTML={{

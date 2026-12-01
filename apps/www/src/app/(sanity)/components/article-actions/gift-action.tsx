@@ -8,6 +8,7 @@ import { usePlatformInformation } from '@/app/lib/hooks/usePlatformInformation'
 import { usePostMessage } from '@/app/lib/hooks/usePostMessage'
 import { PUBLIC_BASE_URL } from '@/lib/constants'
 import { useMe } from '@/lib/context/MeContext'
+import { useTranslation } from '@/lib/withT'
 import { useMutation } from '@apollo/client'
 import copyToClipboard from 'clipboard-copy'
 import { Gift, Link } from 'lucide-react'
@@ -21,8 +22,6 @@ import {
 import { type ShareActionProps } from './share-action'
 import { getShareTargets } from './share-targets'
 
-const GIFT_LABEL = 'Verschenken'
-
 /** The article URL with the signed token, as recipients open it. */
 function toGiftUrl(path: string, token: string | null | undefined) {
   if (!token) {
@@ -35,7 +34,8 @@ function toGiftUrl(path: string, token: string | null | undefined) {
 
 // This is its own component so we can also display it in the share action menu
 export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
-  const emailSubject = `Republik: ${title}`
+  const { t } = useTranslation()
+  const emailSubject = t('article/share/emailSubject', { title })
   const trackEvent = useTrackEvent()
   const [linkCopied, setLinkCopied] = useState(false)
 
@@ -60,19 +60,13 @@ export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
 
   return (
     <>
-      <p className={noteStyle}>
-        Gewähre freien Zugang zu diesem Beitrag. In zwei Wochen ist der Link
-        abgelaufen.
-      </p>
+      <p className={noteStyle}>{t('article/actions/gift/note')}</p>
       {error ? (
-        <p className={noteStyle}>
-          Der Geschenk-Link konnte nicht erstellt werden. Bitte versuchen Sie es
-          später noch einmal.
-        </p>
+        <p className={noteStyle}>{t('article/actions/gift/error')}</p>
       ) : !giftUrl ? (
         <div className={menuItemStyle} aria-live='polite'>
           <Spinner size='small' />
-          Link wird erstellt …
+          {t('article/actions/gift/loading')}
         </div>
       ) : (
         <GiftShareTargets
@@ -90,7 +84,9 @@ export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
 }
 
 export function GiftAction({ documentId, title, path }: ShareActionProps) {
-  const emailSubject = `Republik: ${title}`
+  const { t } = useTranslation()
+  const label = t('article/actions/gift/label')
+  const emailSubject = t('article/share/emailSubject', { title })
   const { isNativeApp } = usePlatformInformation()
   const postMessage = usePostMessage()
   const trackEvent = useTrackEvent()
@@ -129,17 +125,16 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
             payload: {
               title,
               url,
-              message:
-                'Gewähre freien Zugang zu diesem Beitrag. In zwei Wochen ist der Link abgelaufen.',
+              message: t('article/actions/gift/note'),
               subject: emailSubject,
-              dialogTitle: GIFT_LABEL,
+              dialogTitle: label,
             },
           })
         }}
         type='button'
       >
         <Gift size={ACTION_ICON_SIZE} />
-        <span className={actionLabelStyle}>{GIFT_LABEL}</span>
+        <span className={actionLabelStyle}>{label}</span>
       </button>
     )
   }
@@ -147,15 +142,19 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger
-        aria-label={GIFT_LABEL}
+        aria-label={label}
         className={actionStyle}
         disabled={!canGift}
-        title={!canGift ? 'Nur für Mitglieder' : 'Beitrag verschenken'}
+        title={
+          canGift
+            ? t('article/actions/gift/title')
+            : t('article/actions/gift/membersOnly')
+        }
       >
         <Gift size={ACTION_ICON_SIZE} />
-        <span className={actionLabelStyle}>{GIFT_LABEL}</span>
+        <span className={actionLabelStyle}>{label}</span>
       </Menu.Trigger>
-      <Menu.Content title={GIFT_LABEL}>
+      <Menu.Content title={label}>
         <GiftActionMenu title={title} path={path} documentId={documentId} />
       </Menu.Content>
     </Menu.Root>
@@ -173,6 +172,7 @@ function GiftShareTargets({
   linkCopied: boolean
   onCopy: () => void
 }) {
+  const { t } = useTranslation()
   const trackEvent = useTrackEvent()
 
   return (
@@ -187,7 +187,9 @@ function GiftShareTargets({
           }}
         >
           <Link size={ACTION_ICON_SIZE} />
-          {linkCopied ? 'Link kopiert' : 'Link kopieren'}
+          {linkCopied
+            ? t('article/actions/link/copied')
+            : t('article/actions/link/copy')}
         </a>
       </Menu.Item>
       {getShareTargets(url, emailSubject).map(

@@ -9,11 +9,13 @@ import {
 } from '@/app/lib/analytics/event-tracking'
 
 import * as Dialog from '@radix-ui/react-dialog'
+import { useTranslation } from '@/lib/withT'
 import { css } from '@republik/theme/css'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 
 function GiftOverlayDialog() {
+  const { t } = useTranslation()
   const trackEvent = useTrackEvent()
   const [isOpen, setIsOpen] = useState<boolean>(true)
 
@@ -87,7 +89,7 @@ function GiftOverlayDialog() {
                     fontSize: 'xl',
                   })}
                 >
-                  Jemand denkt an Sie…
+                  {t('paynotes/gift/title')}
                 </h2>
               </Dialog.Title>
 
@@ -98,18 +100,18 @@ function GiftOverlayDialog() {
                   fontSize: 'base',
                 })}
               >
-                … und hat Ihnen den Zugang zu diesem Beitrag geschenkt. Wir
-                wünschen Ihnen eine spannende Lektüre und anregende Gespräche!
+                {t('paynotes/gift/description')}
               </p>
 
               <Dialog.Close
+                asChild
                 onClick={() => {
                   trackEvent({
                     action: 'Closed via "Not now"',
                   })
                 }}
               >
-                <Button>Jetzt lesen or hören</Button>
+                <Button>{t('paynotes/gift/cta')}</Button>
               </Dialog.Close>
             </div>
           </Dialog.Content>

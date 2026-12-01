@@ -6,6 +6,7 @@ import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
 import { usePlatformInformation } from '@/app/lib/hooks/usePlatformInformation'
 import { usePostMessage } from '@/app/lib/hooks/usePostMessage'
 import { PUBLIC_BASE_URL } from '@/lib/constants'
+import { useTranslation } from '@/lib/withT'
 import { css } from '@republik/theme/css'
 import copyToClipboard from 'clipboard-copy'
 import { Gift, Link, Share as ShareIcon } from 'lucide-react'
@@ -25,8 +26,10 @@ export type ShareActionProps = {
 }
 
 export function ShareAction({ title, path, documentId }: ShareActionProps) {
+  const { t } = useTranslation()
   const url = new URL(path, PUBLIC_BASE_URL).toString()
-  const emailSubject = `Republik: ${title}`
+  const emailSubject = t('article/share/emailSubject', { title })
+  const label = t('article/actions/share/label')
   const { isNativeApp } = usePlatformInformation()
   const postMessage = usePostMessage()
   const trackEvent = useTrackEvent()
@@ -45,18 +48,17 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
             type: 'share',
             payload: {
               title,
-              message:
-                'Teilen Sie einen Link, auf den nur Abonnenten die Republik Zugriff haben.',
+              message: t('article/actions/share/note'),
               url,
               subject: emailSubject,
-              dialogTitle: 'Teilen',
+              dialogTitle: label,
             },
           })
         }}
         type='button'
       >
         <ShareIcon size={ACTION_ICON_SIZE} />
-        <span className={actionLabelStyle}>Teilen</span>
+        <span className={actionLabelStyle}>{label}</span>
       </button>
     )
   }
@@ -65,19 +67,18 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
 
   return (
     <Menu.Root modal={false} onOpenChange={() => setShowGiftAction(false)}>
-      <Menu.Trigger aria-label='Teilen' className={actionStyle}>
+      <Menu.Trigger aria-label={label} className={actionStyle}>
         <ShareIcon size={ACTION_ICON_SIZE} />
-        <span className={actionLabelStyle}>Teilen</span>
+        <span className={actionLabelStyle}>{label}</span>
       </Menu.Trigger>
-      <Menu.Content title={showGiftAction ? 'Verschenken' : 'Teilen'}>
+      <Menu.Content
+        title={showGiftAction ? t('article/actions/gift/label') : label}
+      >
         {showGiftAction ? (
           <GiftActionMenu title={title} path={path} documentId={documentId} />
         ) : (
           <>
-            <p className={noteStyle}>
-              Teilen Sie einen Link, auf den nur Abonnenten die Republik Zugriff
-              haben.
-            </p>
+            <p className={noteStyle}>{t('article/actions/share/note')}</p>
             <Menu.Item asChild>
               <a
                 className={menuItemStyle}
@@ -89,7 +90,9 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
                 }}
               >
                 <Link size={ACTION_ICON_SIZE} />
-                {linkCopied ? 'Link kopiert' : 'Link kopieren'}
+                {linkCopied
+                  ? t('article/actions/link/copied')
+                  : t('article/actions/link/copy')}
               </a>
             </Menu.Item>
             {shareLinks.map(({ name, href, icon: Icon, label }) => (
@@ -134,10 +137,10 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
               </div>
               <div>
                 <h4>
-                  <b>Oder verschenken?</b>
+                  <b>{t('article/actions/share/giftTeaser/title')}</b>
                 </h4>
                 <p className={css({ fontSize: 's', lineHeight: '1' })}>
-                  Freier Zugang zum gesamten Beitrag.
+                  {t('article/actions/share/giftTeaser/description')}
                 </p>
               </div>
             </div>

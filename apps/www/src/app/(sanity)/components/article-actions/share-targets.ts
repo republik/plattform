@@ -3,6 +3,7 @@ import {
   IconLogoThreema,
   IconLogoWhatsApp,
 } from '@republik/icons'
+import { t } from '@/lib/withT'
 import { Facebook, Mail } from 'lucide-react'
 import type { ComponentType } from 'react'
 
@@ -30,7 +31,7 @@ export function getShareTargets(
         emailSubject,
       )}&body=${encodedUrl}`,
       icon: Mail,
-      label: 'E-Mail',
+      label: t('article/actions/share/email'),
     },
     {
       name: 'facebook',
