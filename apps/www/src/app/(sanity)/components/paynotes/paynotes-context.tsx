@@ -121,7 +121,6 @@ export const PaynotesProvider = ({ children }) => {
   const [readingAccess, setReadingAccess] =
     useState<Article['readingAccess']>('REGWALL')
 
-  console.log({ gift: searchParams?.get('gift') })
   const [giftDocumentId, setGiftDocumentId] = useState<string | null>(null)
   const { hasGiftAccess, giftExpired } = useGiftAccess(
     searchParams?.get('gift') ?? null,
@@ -135,8 +134,6 @@ export const PaynotesProvider = ({ children }) => {
     if (meLoading || !searchParams || !pathname) {
       return
     }
-
-    console.log({ hasGiftAccess, giftExpired })
 
     /* console.log({
       readingAccess,
