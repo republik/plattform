@@ -34,10 +34,6 @@ function writeStore(store: GiftAccessStore): void {
   }
 }
 
-/**
- * How long a run-out link stays in the store, so a returning reader is still
- * told the gift expired. Also what keeps the store from growing forever.
- */
 const FORGET_AFTER_MS = 90 * 24 * 60 * 60 * 1000
 
 export function storeGiftAccess(access: GiftAccess): void {
