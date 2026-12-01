@@ -55,7 +55,7 @@ function MiniPaynoteMessage({
         {words.map((word) => {
           return word === '{PRICE_MONTHLY}' ? (
             <span key={word} className={css({ whiteSpace: 'nowrap' })}>
-              <del>CHF 22.–</del> CHF 11.–{' '}
+              <del>CHF 24.–</del> CHF 11.–{' '}
             </span>
           ) : (
             <Fragment key={word}>{word} </Fragment>

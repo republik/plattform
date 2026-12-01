@@ -25,8 +25,6 @@ function PaynoteInline() {
 
   const { paynote } = paynotes
 
-  const paynoteVariantForAnalytics = paynote.title
-
   return (
     <EventTrackingContext category='PaynoteInline'>
       <div
@@ -83,7 +81,7 @@ function PaynoteInline() {
           <Offers
             additionalShopParams={{
               rep_ui_component: 'paynote-overlay',
-              rep_paynote_title: paynoteVariantForAnalytics,
+              rep_paynote_title: paynote.title,
               rep_trial_status: trialStatus,
               ...getMeteringData('rep_'),
             }}

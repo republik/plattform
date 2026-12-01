@@ -77,7 +77,7 @@ export function Offers({
                   mr: '1',
                 })}
               >
-                22.–
+                24.–
               </del>
               <span className={css({ fontWeight: 'bold' })}>
                 11.– für einen Monat
@@ -113,7 +113,7 @@ export function Offers({
                     mr: '1',
                   })}
                 >
-                  240.–
+                  260.–
                 </del>
                 <span className={css({ fontWeight: 'bold' })}>
                   222.– für ein Jahr
@@ -143,8 +143,8 @@ export function Offers({
           })}
         >
           {option === 'YEARLY'
-            ? 'Unlimitierter Zugang. 240.– jährlich nach dem ersten Jahr. Jederzeit kündbar.'
-            : 'Unlimitierter Zugang. 22.– monatlich nach dem ersten Monat. Jederzeit kündbar.'}
+            ? 'Unlimitierter Zugang. 260.– jährlich nach dem ersten Jahr. Jederzeit kündbar.'
+            : 'Unlimitierter Zugang. 24.– monatlich nach dem ersten Monat. Jederzeit kündbar.'}
         </div>
 
         <Button type='submit'>Jetzt abonnieren</Button>
