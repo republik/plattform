@@ -36,7 +36,12 @@ function OffersForm({
         return <input type='hidden' hidden key={k} name={k} value={v} />
       })}
       <Button variant='outline' size='full' type='submit'>
-        {t(`regwall/offers/cta`)}
+        {t(
+          // December 2026: 22.– with the transition discount PREIS2026
+          new Date() < new Date('2027-01-01T00:00:00+01:00')
+            ? 'regwall/offers/cta/2026'
+            : 'regwall/offers/cta',
+        )}
       </Button>
       <p className={css({ textAlign: 'center', pt: '4' })}>
         {t('regwall/offers/cancellable')}
