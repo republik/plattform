@@ -22,6 +22,9 @@ function getPublicKey(): KeyObject | null {
 export function verifyGiftToken(token: string): VerifiedGiftToken | null {
   const key = getPublicKey()
   const [payload, signature, ...rest] = token.split('.')
+
+  console.log({ payload, signature, rest })
+
   if (!key || !payload || !signature || rest.length) {
     return null
   }
@@ -33,6 +36,7 @@ export function verifyGiftToken(token: string): VerifiedGiftToken | null {
       key,
       Buffer.from(signature, 'base64url'),
     )
+    console.log({ valid })
     if (!valid) {
       return null
     }

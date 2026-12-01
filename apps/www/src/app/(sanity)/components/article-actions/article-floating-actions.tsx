@@ -249,6 +249,11 @@ export function ArticleFloatingActions({
     }
   }
 
+  // `document.body` doesn't exist during the server render.
+  if (!mounted) {
+    return null
+  }
+
   return createPortal(
     <div
       className={cx(panelStyle, isIOSApp && iosAppSafeAreaBottomStyle)}
@@ -298,7 +303,11 @@ export function ArticleFloatingActions({
         <div {...slotProps('actions')}>
           <ReadingProgressAction stored={progress.percent} />
           <BookmarkAction documentId={documentId} />
-          <ShareAction title={article.plainTitle} path={article.slug} />
+          <ShareAction
+            title={article.plainTitle}
+            path={article.slug}
+            documentId={documentId}
+          />
           <GiftAction
             documentId={documentId}
             title={article.plainTitle}

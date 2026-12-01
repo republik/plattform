@@ -1,6 +1,6 @@
 'use client'
 
-// import { CreateGiftArticleTokenDocument } from '#graphql/republik-api/__generated__/gql/graphql'
+import { CreateGiftArticleTokenDocument } from '#graphql/republik-api/__generated__/gql/graphql'
 import { Menu, menuItemStyle } from '@/app/components/ui/responsive-menu'
 import { Spinner } from '@/app/components/ui/spinner'
 import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
@@ -8,9 +8,10 @@ import { usePlatformInformation } from '@/app/lib/hooks/usePlatformInformation'
 import { usePostMessage } from '@/app/lib/hooks/usePostMessage'
 import { PUBLIC_BASE_URL } from '@/lib/constants'
 import { useMe } from '@/lib/context/MeContext'
+import { useMutation } from '@apollo/client'
 import copyToClipboard from 'clipboard-copy'
 import { Gift, Link } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ACTION_ICON_SIZE,
   actionLabelStyle,
@@ -32,21 +33,29 @@ function toGiftUrl(path: string, token: string | null | undefined) {
   return url.toString()
 }
 
-// TODO: make sure the link gen actually works both in gifts and from the share action
 // This is its own component so we can also display it in the share action menu
 export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
   const emailSubject = `Republik: ${title}`
   const trackEvent = useTrackEvent()
   const [linkCopied, setLinkCopied] = useState(false)
 
-  /*const [createToken, { data, loading, error }] = useMutation(
+  const [createToken, { data, error }] = useMutation(
     CreateGiftArticleTokenDocument,
     { variables: { documentId } },
   )
-  */
-  const loading = false
-  const error = false
-  const data = { createGiftArticleToken: '1234' }
+
+  // Menu content only mounts while the menu is open, so this mints the link
+  // on open. The ref keeps React's dev double-effect from minting twice.
+  const requested = useRef(false)
+  useEffect(() => {
+    if (requested.current) {
+      return
+    }
+    requested.current = true
+    // Surfaced through `error` below
+    createToken().catch(() => {})
+  }, [createToken])
+
   const giftUrl = toGiftUrl(path, data?.createGiftArticleToken)
 
   return (
@@ -90,30 +99,11 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
   const { isMember, hasActiveMembership } = useMe()
   const canGift = isMember && hasActiveMembership
 
-  /*const [createToken, { data, loading, error }] = useMutation(
+  const [createToken, { data, loading }] = useMutation(
     CreateGiftArticleTokenDocument,
     { variables: { documentId } },
   )
-  */
-  const loading = false
-  const data = { createGiftArticleToken: '1234' }
   const giftUrl = toGiftUrl(path, data?.createGiftArticleToken)
-
-  const mintLink = async (): Promise<string | null> => {
-    // Closing and reopening the menu while the request is still out would
-    // otherwise send a second one.
-    if (giftUrl || loading) {
-      return giftUrl
-    }
-    try {
-      /*const result = await createToken()
-      return toGiftUrl(path, result.data?.createGiftArticleToken)*/
-      return toGiftUrl(path, data?.createGiftArticleToken)
-    } catch {
-      // Surfaced through `error` below.
-      return null
-    }
-  }
 
   // The app has its own share sheet: no menu, so the link is minted on the tap.
   if (isNativeApp) {
@@ -122,7 +112,14 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
         className={actionStyle}
         disabled={loading || !canGift}
         onClick={async () => {
-          const url = await mintLink()
+          // Reuse the link from an earlier tap instead of minting a new token
+          const url =
+            giftUrl ??
+            toGiftUrl(
+              path,
+              (await createToken().catch(() => null))?.data
+                ?.createGiftArticleToken,
+            )
           if (!url) {
             return
           }

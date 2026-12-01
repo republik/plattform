@@ -58,7 +58,7 @@ export function ArticleTopActions({ article }: ArticleTopActionsProps) {
     >
       <PlayAction audioItem={article.audioItem} />
       <BookmarkAction documentId={documentId} />
-      <ShareAction title={title} path={path} />
+      <ShareAction title={title} path={path} documentId={documentId} />
       <GiftAction documentId={documentId} title={title} path={path} />
       <DiscussionAction
         path={path}

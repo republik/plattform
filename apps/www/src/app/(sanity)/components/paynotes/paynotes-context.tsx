@@ -1,6 +1,7 @@
 'use client'
 
 import { useCampaign } from '@/app/(sanity)/components/paynotes/campaign/use-campaign'
+import { useGiftAccess } from '@/app/(sanity)/components/paynotes/gift/use-gift-access'
 
 import { useMe } from '@/lib/context/MeContext'
 import { useUserAgent } from '@/lib/context/UserAgentContext'
@@ -120,13 +121,12 @@ export const PaynotesProvider = ({ children }) => {
   const [readingAccess, setReadingAccess] =
     useState<Article['readingAccess']>('REGWALL')
 
+  console.log({ gift: searchParams?.get('gift') })
   const [giftDocumentId, setGiftDocumentId] = useState<string | null>(null)
-  /*const { hasGiftAccess, giftExpired } = useGiftAccess(
+  const { hasGiftAccess, giftExpired } = useGiftAccess(
     searchParams?.get('gift') ?? null,
     giftDocumentId,
-  )*/
-  const hasGiftAccess = false
-  const giftExpired = true
+  )
 
   const isCampaignActive = campaign?.isActive
 
@@ -135,6 +135,8 @@ export const PaynotesProvider = ({ children }) => {
     if (meLoading || !searchParams || !pathname) {
       return
     }
+
+    console.log({ hasGiftAccess, giftExpired })
 
     /* console.log({
       readingAccess,

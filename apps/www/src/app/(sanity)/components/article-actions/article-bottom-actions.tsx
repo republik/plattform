@@ -42,7 +42,7 @@ export function ArticleBottomActions({ article }: ArticleBottomActionsProps) {
       })}
     >
       <BookmarkAction documentId={documentId} />
-      <ShareAction title={title} path={path} />
+      <ShareAction title={title} path={path} documentId={documentId} />
       <GiftAction documentId={documentId} title={title} path={path} />
       <DiscussionAction
         path={path}
