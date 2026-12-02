@@ -121,6 +121,7 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
                 gap: '4',
                 alignItems: 'center',
                 cursor: 'pointer',
+                mt: '4',
               })}
               onClick={() => setShowGiftAction(true)}
             >
@@ -133,7 +134,7 @@ export function ShareAction({ title, path, documentId }: ShareActionProps) {
                   padding: '2',
                 })}
               >
-                <Gift size={ACTION_ICON_SIZE * 2} />
+                <Gift size={24} />
               </div>
               <div>
                 <h4>

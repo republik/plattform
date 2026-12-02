@@ -7,9 +7,10 @@ import {
   EventTrackingContext,
   useTrackEvent,
 } from '@/app/lib/analytics/event-tracking'
+import { CDN_FRONTEND_BASE_URL } from '@/lib/constants'
+import { useTranslation } from '@/lib/withT'
 
 import * as Dialog from '@radix-ui/react-dialog'
-import { useTranslation } from '@/lib/withT'
 import { css } from '@republik/theme/css'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
@@ -81,7 +82,11 @@ function GiftOverlayDialog() {
               <div className={css({ width: '108px', mb: '4' })}>
                 <Logo />
               </div>
-              <img width={82} height='auto' src='/regwall/gift.svg' />
+              <img
+                width={82}
+                height='auto'
+                src={`${CDN_FRONTEND_BASE_URL}/static/regwall/gift.svg`}
+              />
               <Dialog.Title asChild>
                 <h2
                   className={css({
