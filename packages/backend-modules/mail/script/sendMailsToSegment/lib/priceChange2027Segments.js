@@ -17,7 +17,8 @@
 
 const SEGMENT_SQL = `
 WITH params AS (
-  SELECT make_timestamptz(2027, 1, 1, 0, 0, 0, 'Europe/Zurich')  -- no time literal here, pogi treats colon + digits as a named param AS cutoff
+  -- no time literal here, pogi treats colon + digits as a named param
+  SELECT make_timestamptz(2027, 1, 1, 0, 0, 0, 'Europe/Zurich') AS cutoff
 ),
 latest_invoice AS (
   SELECT DISTINCT ON (i."subscriptionId")
