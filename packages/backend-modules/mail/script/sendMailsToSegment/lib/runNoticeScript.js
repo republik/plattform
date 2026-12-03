@@ -129,10 +129,13 @@ module.exports = ({
         return [...new Set(lines.filter((line) => EMAIL.test(line)))]
       }
 
+      let parsed = 0
+      let skipped = 0
       let total = 0
       let notSent = 0
       for (const [index, batch] of batches.entries()) {
         let emails = parse(batch.input, batch.name)
+        parsed += emails.length
         if (segmentEmails) {
           const outside = emails.filter(
             (email) => !segmentEmails.has(email.toLowerCase()),
@@ -145,13 +148,14 @@ module.exports = ({
                 .slice(0, 5)
                 .join(', ')})`,
             )
+            skipped += outside.length
             emails = emails.filter((email) =>
               segmentEmails.has(email.toLowerCase()),
             )
           }
         }
         if (!emails.length) {
-          console.warn(`Batch ${batch.name} is empty, skipping`)
+          console.warn(`Batch ${batch.name}: no address to mail, skipping`)
           continue
         }
         total += emails.length
@@ -188,11 +192,16 @@ module.exports = ({
         }
       }
 
-      if (!total) {
+      if (!parsed) {
         throw new Error(
           'Provide email addresses as batch files or on stdin, one per line.',
         )
       }
+      console.log(
+        `Summary: ${parsed} address(es) read, ${skipped} skipped (not in segment), ${total} ${
+          argv.dryRun ? 'would be mailed' : 'processed'
+        }`,
+      )
       if (!argv.dryRun && notSent > 0) {
         console.warn(
           `${notSent} of ${total} address(es) not mailed yet. Re-run the same command.`,
