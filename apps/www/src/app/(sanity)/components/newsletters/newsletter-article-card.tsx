@@ -54,14 +54,7 @@ function NewsletterArticleCard({
               lineHeight: 1.2,
             })}
           >
-            {newsletter.title}{' '}
-            <span
-              className={css({
-                fontWeight: 500,
-              })}
-            >
-              {t('newsletters/postbox')}
-            </span>
+            {newsletter.title} {t('newsletters/postbox')}
           </h3>
           <p className={css({ textStyle: 'airy', my: 1 })}>
             {newsletter.description}
