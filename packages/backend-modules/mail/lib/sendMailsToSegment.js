@@ -117,7 +117,9 @@ module.exports = async (segment, mail, pgdb, data) => {
         })),
       },
       email: emailAddress,
-      template: mail.templateName,
+      // mail.logType: optional mailLog type instead of the template name
+      // (e.g. test sends that must not count as "already sent")
+      template: mail.logType || mail.templateName,
       context: { pgdb },
     })
 
