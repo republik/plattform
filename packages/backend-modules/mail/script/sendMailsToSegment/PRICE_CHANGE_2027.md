@@ -1,0 +1,72 @@
+# Price change 2027 – notice mails (runbook)
+
+Two mails: `price_change_2027_yearly_notice` (240 → 260) and
+`price_change_2027_monthly_notice` (22 → 24). Recipient rules:
+`lib/priceChange2027Segments.js` (sending), `lib/priceChange2027Overview.js`
+(review), queries 3 and 10 in
+`packages/backend-modules/payments/scripts/price-change-2027-affected-users.sql`.
+Change a rule → change it in all three.
+
+Everything runs on Heroku (production env, `NODE_ENV=production`, no
+`.env` needed). Scripts and templates must be **deployed** first.
+Run all commands from the repo root.
+
+```sh
+APP=<api app>            # staging: api-republik-love
+S=packages/backend-modules/mail/script/sendMailsToSegment
+mkdir -p packages/backend-modules/mail/lists   # gitignored
+```
+
+## 1. Review (read-only)
+
+```sh
+heroku run --app $APP --no-tty -x -- node $S/priceChange2027Review.js
+```
+
+Both checks must be `OK`. Numbers plausible?
+
+## 2. Recipient lists (read-only)
+
+The dyno's filesystem is lost after the run, so the lists come back on stdout:
+
+```sh
+L=packages/backend-modules/mail/lists
+heroku run --app $APP --no-tty -x -- node $S/priceChange2027Recipients.js --interval yearly  --stdout > $L/yearly.txt
+heroku run --app $APP --no-tty -x -- node $S/priceChange2027Recipients.js --interval monthly --stdout > $L/monthly.txt
+head -3 $L/yearly.txt; grep -vc '^#' $L/yearly.txt   # summary + number of addresses
+split -l 4000 -d -a 2 --additional-suffix=.txt $L/yearly.txt  $L/yearly-    # optional batches
+split -l 4000 -d -a 2 --additional-suffix=.txt $L/monthly.txt $L/monthly-
+```
+
+(macOS `split` has no `--additional-suffix`: use `gsplit` or leave it out.)
+
+## 3. Test send (one @republik.ch address, subject `[TEST]`, own mailLog type)
+
+```sh
+heroku run --app $APP --no-tty -x -- node $S/priceChange2027YearlyNotice.js  --test-to <you>@republik.ch --no-dry-run
+heroku run --app $APP --no-tty -x -- node $S/priceChange2027MonthlyNotice.js --test-to <you>@republik.ch --no-dry-run
+```
+
+## 4. Dry run (stdin = one batch)
+
+```sh
+heroku run --app $APP --no-tty -x -- node $S/priceChange2027YearlyNotice.js < $L/yearly-00.txt | tail -20
+```
+
+Expect: `Segment "yearly": N address(es) currently eligible`, no
+`skipping … not in segment`.
+
+## 5. Send
+
+```sh
+for f in $L/yearly-*.txt; do
+  heroku run --app $APP --no-tty -x -- node $S/priceChange2027YearlyNotice.js --no-dry-run < "$f" | tee "$f.log"
+done
+```
+
+Same for monthly. If the connection drops: run the same command again –
+addresses that already received the mail are skipped (mailLog).
+
+## 6. Afterwards
+
+Run the review again: `mailLog … sent` == recipients. Delete the lists.
