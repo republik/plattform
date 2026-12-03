@@ -33,7 +33,9 @@ The dyno's filesystem is lost after the run, so the lists come back on stdout:
 L=packages/backend-modules/mail/lists
 heroku run --app $APP --no-tty -x -- node $S/priceChange2027Recipients.js --interval yearly  --stdout > $L/yearly.txt
 heroku run --app $APP --no-tty -x -- node $S/priceChange2027Recipients.js --interval monthly --stdout > $L/monthly.txt
-head -3 $L/yearly.txt; grep -vc '^#' $L/yearly.txt   # summary + number of addresses
+grep '^#' $L/yearly.txt; grep -c '@' $L/yearly.txt   # summary + number of addresses
+# Heroku may print dyno boot lines (e.g. "Detected 512 MB available memory …")
+# into the file – the send scripts ignore every line that is not an address.
 split -l 4000 -d -a 2 --additional-suffix=.txt $L/yearly.txt  $L/yearly-    # optional batches
 split -l 4000 -d -a 2 --additional-suffix=.txt $L/monthly.txt $L/monthly-
 ```

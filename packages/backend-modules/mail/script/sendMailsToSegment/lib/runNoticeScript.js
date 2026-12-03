@@ -106,20 +106,33 @@ module.exports = ({
           }))
         : [{ name: 'stdin', input: rw.readFileSync('/dev/stdin', 'utf8') }]
 
-      const parse = (input) => [
-        ...new Set(
-          (input || '')
-            .split('\n')
-            .map((line) => line.trim())
-            // "#" lines: summary from priceChange2027Recipients.js --stdout
-            .filter((line) => line && !line.startsWith('#')),
-        ),
-      ]
+      // one address per line; "#" lines (summary of
+      // priceChange2027Recipients.js --stdout) and other non-address lines
+      // (e.g. Heroku dyno boot messages on stdout) are ignored
+      const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+      const parse = (input, name) => {
+        const lines = (input || '')
+          .split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line && !line.startsWith('#'))
+        const ignored = lines.filter((line) => !EMAIL.test(line))
+        if (ignored.length) {
+          console.warn(
+            `Batch ${name}: ignoring ${
+              ignored.length
+            } line(s) that are not an address: ${ignored
+              .slice(0, 3)
+              .map((line) => JSON.stringify(line.slice(0, 80)))
+              .join(', ')}`,
+          )
+        }
+        return [...new Set(lines.filter((line) => EMAIL.test(line)))]
+      }
 
       let total = 0
       let notSent = 0
       for (const [index, batch] of batches.entries()) {
-        let emails = parse(batch.input)
+        let emails = parse(batch.input, batch.name)
         if (segmentEmails) {
           const outside = emails.filter(
             (email) => !segmentEmails.has(email.toLowerCase()),
