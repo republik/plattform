@@ -814,6 +814,7 @@ export type InfoBox = {
   collapsible?: boolean
   size?: 'float' | 'breakout'
   figureSize?: 'S' | 'M' | 'L'
+  figureFloat?: boolean
 }
 
 export type AuthorBlock = {
@@ -931,6 +932,7 @@ export type Article = {
   mdast?: Mdast
   publikatorMeta?: LegacyMeta
   notificationTrigger?: string
+  scheduledReleaseId?: string
   mailchimpSyncTrigger?: string
   mailchimpSyncResult?: {
     status?: string
@@ -1397,6 +1399,23 @@ export type SeoImageBuilder = {
   }
 }
 
+export type MediaFolderReference = {
+  _ref: string
+  _type: 'reference'
+  _weak?: boolean
+  [internalGroqTypeReferenceTo]?: 'media.folder'
+}
+
+export type MediaFolder = {
+  _id: string
+  _type: 'media.folder'
+  _createdAt: string
+  _updatedAt: string
+  _rev: string
+  name?: string
+  parent?: MediaFolderReference
+}
+
 export type MediaTag = {
   _id: string
   _type: 'media.tag'
@@ -1621,6 +1640,8 @@ export type AllSanitySchemaTypes =
   | TeaserList
   | ArticleCollection
   | SeoImageBuilder
+  | MediaFolderReference
+  | MediaFolder
   | MediaTag
   | RgbaColor
   | HsvaColor
@@ -2976,6 +2997,7 @@ export type DOCUMENT_BY_SLUG_QUERY_RESULT =
             collapsible?: boolean
             size?: 'breakout' | 'float'
             figureSize?: 'L' | 'M' | 'S'
+            figureFloat?: boolean
             markDefs: null
           }
         | {
@@ -3705,6 +3727,7 @@ export type DOCUMENT_BY_SLUG_QUERY_RESULT =
                   collapsible?: boolean
                   size?: 'breakout' | 'float'
                   figureSize?: 'L' | 'M' | 'S'
+                  figureFloat?: boolean
                   markDefs: null
                 }
               | {
@@ -4571,6 +4594,7 @@ export type DOCUMENT_BY_ID_QUERY_RESULT =
             collapsible?: boolean
             size?: 'breakout' | 'float'
             figureSize?: 'L' | 'M' | 'S'
+            figureFloat?: boolean
             markDefs: null
           }
         | {
@@ -5300,6 +5324,7 @@ export type DOCUMENT_BY_ID_QUERY_RESULT =
                   collapsible?: boolean
                   size?: 'breakout' | 'float'
                   figureSize?: 'L' | 'M' | 'S'
+                  figureFloat?: boolean
                   markDefs: null
                 }
               | {
@@ -5903,6 +5928,7 @@ export type PAGE_PORTABLE_TEXT_CONTENT_FRAGMENT_QUERY_RESULT = {
           collapsible?: boolean
           size?: 'breakout' | 'float'
           figureSize?: 'L' | 'M' | 'S'
+          figureFloat?: boolean
           markDefs: null
         }
       | {
@@ -6568,6 +6594,7 @@ export type ARTICLE_PORTABLE_TEXT_CONTENT_FRAGMENT_QUERY_RESULT = {
         collapsible?: boolean
         size?: 'breakout' | 'float'
         figureSize?: 'L' | 'M' | 'S'
+        figureFloat?: boolean
         markDefs: null
       }
     | {
