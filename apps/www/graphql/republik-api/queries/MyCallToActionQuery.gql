@@ -11,6 +11,9 @@ query MyCallToActions {
           text
           linkHref
           linkLabel
+          textColor
+          backgroundColor
+          illustration
         }
 
         ... on CallToActionComponentPayload {
