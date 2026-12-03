@@ -36,11 +36,20 @@ heroku run --app $APP --no-tty -x -- node $S/priceChange2027Recipients.js --inte
 grep '^#' $L/yearly.txt; grep -c '@' $L/yearly.txt   # summary + number of addresses
 # Heroku may print dyno boot lines (e.g. "Detected 512 MB available memory …")
 # into the file – the send scripts ignore every line that is not an address.
-split -l 4000 -d -a 2 --additional-suffix=.txt $L/yearly.txt  $L/yearly-    # optional batches
-split -l 4000 -d -a 2 --additional-suffix=.txt $L/monthly.txt $L/monthly-
 ```
 
-(macOS `split` has no `--additional-suffix`: use `gsplit` or leave it out.)
+Optional: split into batches of 4000 (one `heroku run` per batch). macOS
+`split` can't add a suffix – use GNU split from nix (`nix shell` puts GNU
+coreutils first on the PATH, so `split` inside it is the GNU one):
+
+```sh
+grep '@' $L/yearly.txt  | nix shell nixpkgs#coreutils -c split -l 4000 -d -a 2 --additional-suffix=.txt - $L/yearly-
+grep '@' $L/monthly.txt | nix shell nixpkgs#coreutils -c split -l 4000 -d -a 2 --additional-suffix=.txt - $L/monthly-
+wc -l $L/yearly-*.txt $L/monthly-*.txt
+```
+
+(`grep '@'` keeps only address lines, so every batch has 4000 addresses –
+except the last one, which has the rest; → `yearly-00.txt`, `yearly-01.txt`, …)
 
 ## 3. Test send (one @republik.ch address, subject `[TEST]`, own mailLog type)
 
