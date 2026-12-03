@@ -6996,8 +6996,12 @@
       "value": "Abonnieren"
     },
     {
-      "key": "Auth/NewsletterSignUp/success",
-      "value": "Danke. Jetzt müssen Sie noch Ihre E-Mail-Adresse bestätigen."
+      "key": "Auth/NewsletterSignUp/thanks",
+      "value": "✔ Danke!"
+    },
+    {
+      "key": "Auth/NewsletterSignUp/confirm",
+      "value": "Jetzt müssen Sie noch Ihre E-Mail-Adresse bestätigen."
     },
     {
       "key": "Auth/NewsletterSignUp/settingTitle",
