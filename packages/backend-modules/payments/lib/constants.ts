@@ -26,6 +26,9 @@ export const REPUBLIK_PAYMENTS_SUBSCRIPTION_ORIGIN_TYPE_GIFT = 'GIFT'
 export const REPUBLIK_PAYMENTS_SUBSCRIPTION_ORIGIN_TYPE_UPGRADE = 'UPGRADE'
 
 export const REPUBLIK_PAYMENTS_INTERNAL_REF = 'republik:internal:ref'
+// set on a legacy MONTHLY_ABO Stripe subscription that ends because of an
+// upgrade; read by the legacy webhook (republik-crowdfundings) as a literal
+export const REPUBLIK_PAYMENTS_UPGRADE_REF = 'republik:payments:upgrade:id'
 export const REPUBLIK_PAYMENTS_ORDER_REF = 'republik:payments:order:id'
 
 export const GIFTS_ENABLED = () =>

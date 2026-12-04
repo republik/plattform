@@ -6,14 +6,12 @@ import {
   Discount,
   DiscountOption,
   Offer,
-  OfferAvailability,
   OfferType,
 } from '../types'
 import Stripe from 'stripe'
 import { getConfig } from '../config'
 import { PaymentService } from '../services/PaymentService'
 import { CustomerInfoService } from '../services/CustomerInfoService'
-import { Subscription } from '../types'
 import { SubscriptionService } from '../services/SubscriptionService'
 import { UpgradeService } from '../services/UpgradeService'
 import {
@@ -32,6 +30,12 @@ import {
   REPUBLIK_PAYMENTS_SUBSCRIPTION_ORIGIN_TYPE_UPGRADE as ORIGIN_UPGRADE,
 } from '../constants'
 import { OfferService } from '../services/OfferService'
+import { UpgradeSource } from '../services/upgrade/UpgradeSource'
+import {
+  Availability,
+  EMPTY_AVAILABILITY_CONTEXT,
+  resolveOfferAvailability,
+} from './availability'
 
 export type SetupConfig = {
   company: Company
@@ -109,7 +113,7 @@ export class CheckoutSessionBuilder {
     selectedDiscount: Promise<{ type: 'DISCOUNT'; value: Discount } | undefined>
     returnURL?: string
     selectedDonation?: CustomDonation
-    activeSubscription?: Subscription | null
+    upgradeSource?: UpgradeSource | null
   }
 
   constructor(
@@ -224,8 +228,11 @@ export class CheckoutSessionBuilder {
     const { customerId, metadata } = this.optionalSessionVars
 
     const availability = await this.checkAvailability()
-    if (availability === 'UPGRADEABLE') {
+    if (availability.kind === 'UPGRADEABLE') {
       return this.buildSetupSession(orderId)
+    }
+    if (availability.kind !== 'PURCHASABLE') {
+      throw new Error('api/shop/offer/unavailable')
     }
 
     const [lineItems, donationLineItems, discount, couponMeta] =
@@ -293,10 +300,9 @@ export class CheckoutSessionBuilder {
   }
 
   async buildSetupSession(orderId: string): Promise<CheckoutResult> {
-    const { customerId, metadata, activeSubscription } =
-      this.optionalSessionVars
+    const { customerId, metadata, upgradeSource } = this.optionalSessionVars
 
-    if (!customerId || !activeSubscription) {
+    if (!customerId || !upgradeSource) {
       throw Error('Can not inilazie session')
     }
 
@@ -315,7 +321,7 @@ export class CheckoutSessionBuilder {
 
     const upgradeRef = await this.upgradeService.initializeSubscriptionUpgrade(
       this.optionalSessionVars.userId!,
-      activeSubscription.id,
+      upgradeSource,
       {
         offerId: this.offer.id,
         discount: discount ?? undefined,
@@ -365,37 +371,23 @@ export class CheckoutSessionBuilder {
     }
   }
 
-  private async checkAvailability(): Promise<OfferAvailability> {
+  private async checkAvailability(): Promise<Availability> {
     const userId = this.optionalSessionVars.userId
-    if (userId) {
-      const sub = (
-        await this.subscriptionService.listSubscriptions(userId, ['active'])
-      )[0]
-
-      this.optionalSessionVars.activeSubscription = sub
-
-      if (sub) {
-        if (
-          this.offerService
-            .resolveUpgradePaths(sub.type)
-            .includes(this.offer.id)
-        ) {
-          if ('DONATION' === this.offer.id) {
-            return 'PURCHASABLE'
-          }
-          return 'UPGRADEABLE'
-        } else {
-          const [offerType] = this.offer.id.split('_')
-          const [supType] = sub.type.split('_')
-
-          if (offerType === supType) return 'UNAVAILABLE_CURRENT'
-
-          return 'UNAVAILABLE'
-        }
-      }
+    if (!userId) {
+      return resolveOfferAvailability(
+        this.offer.id,
+        EMPTY_AVAILABILITY_CONTEXT,
+        this.offerService,
+      )
     }
 
-    return 'PURCHASABLE'
+    const sub = (
+      await this.subscriptionService.listSubscriptions(userId, ['active'])
+    )[0]
+    const ctx = await this.upgradeService.loadAvailabilityContext(userId, sub)
+    this.optionalSessionVars.upgradeSource = ctx.upgradeSource
+
+    return resolveOfferAvailability(this.offer.id, ctx, this.offerService)
   }
 
   private async resolveCouponMetadata(): Promise<Record<string, string>> {

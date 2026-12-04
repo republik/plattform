@@ -44,6 +44,15 @@ query MyBelongings {
       type {
         name
       }
+      upgrade {
+        id
+        status
+        subscriptionType
+        scheduledStart
+        billingDetails {
+          total
+        }
+      }
     }
     magazineSubscriptions {
       id

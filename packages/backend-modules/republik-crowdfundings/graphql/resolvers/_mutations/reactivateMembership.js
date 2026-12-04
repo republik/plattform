@@ -9,6 +9,7 @@ const createSubscription = require('../../../lib/payments/stripe/createSubscript
 const getSubscription = require('../../../lib/payments/stripe/getSubscription')
 const getClients = require('../../../lib/payments/stripe/clients')
 const reactivateSubscription = require('../../../lib/payments/stripe/reactivateSubscription')
+const { hasPendingUpgrade } = require('../../../lib/pendingUpgrade')
 
 module.exports = async (_, args, context) => {
   const {
@@ -19,6 +20,8 @@ module.exports = async (_, args, context) => {
   } = context
   const now = new Date()
   const { id: membershipId } = args
+  let upgradePendingError
+
   const transaction = await pgdb.transactionBegin()
   try {
     const membership = await transaction
@@ -45,6 +48,13 @@ module.exports = async (_, args, context) => {
       id: membership.userId,
     })
     Roles.ensureUserIsMeOrInRoles(user, me, ['supporter'])
+
+    if (await hasPendingUpgrade(membershipId, transaction)) {
+      upgradePendingError = new Error(
+        t('api/membership/reactivate/upgradePending'),
+      )
+      throw upgradePendingError
+    }
 
     const activeMembership = await transaction.public.memberships.findFirst({
       'id !=': membershipId,
@@ -198,6 +208,10 @@ module.exports = async (_, args, context) => {
     return newMembership
   } catch (e) {
     await transaction.transactionRollback()
+    // throwError would replace the message
+    if (e === upgradePendingError) {
+      throw e
+    }
     throwError(e, { membershipId, t, kind: 'reactivateMembership' })
   }
 }
