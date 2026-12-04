@@ -167,22 +167,32 @@ const Actions = ({
                 {t.elements(
                   `memberships/${membership.type.name}/manage/upgrade/link`,
                   {
-                    buyLink: (
-                      <Link
-                        href={{
-                          pathname: '/angebote',
-                          query: { package: 'ABO' },
-                        }}
-                        passHref
-                        legacyBehavior
-                      >
-                        <A>
+                    buyLink:
+                      membership.type.name === 'MONTHLY_ABO' ? (
+                        // upgrade through the shop, see payments UpgradeService
+                        <A
+                          href={`${process.env.NEXT_PUBLIC_SHOP_BASE_URL}/angebot/YEARLY`}
+                        >
                           {t(
                             `memberships/${membership.type.name}/manage/upgrade/link/buyText`,
                           )}
                         </A>
-                      </Link>
-                    ),
+                      ) : (
+                        <Link
+                          href={{
+                            pathname: '/angebote',
+                            query: { package: 'ABO' },
+                          }}
+                          passHref
+                          legacyBehavior
+                        >
+                          <A>
+                            {t(
+                              `memberships/${membership.type.name}/manage/upgrade/link/buyText`,
+                            )}
+                          </A>
+                        </Link>
+                      ),
                   },
                 )}
               </P>
