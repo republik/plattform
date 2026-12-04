@@ -21,6 +21,7 @@ import {
   REPUBLIK_PAYMENTS_SUBSCRIPTION_REPLACES,
 } from '../constants'
 import { lookupKeysForItems, priceForItem } from './utils'
+import { SubscriptionUpgradeRepo } from '../database/SubscriptionUpgradeRepo'
 
 const logger = createLogger('payments:gifts')
 
@@ -163,6 +164,15 @@ export class GiftShop {
     }
 
     const current = await this.getCurrentUserAbo(userId)
+
+    if (current?.type === 'MONTHLY_ABO') {
+      const pendingUpgrades = await new SubscriptionUpgradeRepo(
+        this.#pgdb,
+      ).getUnresolvedSubscriptionUpgrades({ membership_id: current.id })
+      if (pendingUpgrades.length) {
+        throw new GiftNotApplicableError('MONTHLY_ABO:upgrade_pending')
+      }
+    }
 
     try {
       const abo = await this.applyGift(userId, current, gift)

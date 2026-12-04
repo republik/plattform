@@ -1,13 +1,12 @@
 import Stripe from 'stripe'
 import { PgDb } from 'pogi'
 import { Logger } from '@orbiting/backend-modules-logger'
-import { BillingRepo, PaymentBillingRepo } from '../database/BillingRepo'
 import { Item, PaymentService } from './PaymentService'
-import { CancelationRepo } from '../database/CancelationRepo'
 import { CustomerInfoService } from './CustomerInfoService'
 import {
   SubscriptionUpgradeRepo,
   Upgrade,
+  UpgradeSelect,
 } from '../database/SubscriptionUpgradeRepo'
 import { User } from '@orbiting/backend-modules-types'
 import Auth from '@orbiting/backend-modules-auth'
@@ -16,6 +15,12 @@ import { activeOffers } from '../shop'
 import { Company, DiscountOption, Subscription } from '../types'
 import { LineItem } from '../shop/CheckoutSessionBuilder'
 import { lookupKeysForItems, priceForItem } from '../shop/utils'
+import { AvailabilityContext } from '../shop/availability'
+import { REPUBLIK_PAYMENTS_SUBSCRIPTION_REPLACES } from '../constants'
+import { UpgradeSource, upgradeSelectFor } from './upgrade/UpgradeSource'
+import { UpgradeSources } from './upgrade/UpgradeSources'
+
+export { UPGRADE_CANCELATION_DATA } from './upgrade/UpgradeSource'
 
 type SubscriptionUpgrade = {
   status: string
@@ -31,26 +36,19 @@ export type SubscriptionUpgradeConfig = {
   metadata?: Record<string, string | number | null>
 }
 
-export const UPGRADE_CANCELATION_DATA = {
-  CATEGORY: 'SYSTEM',
-  REASON: 'Subscription Upgrade',
-} as const
-
 export class UpgradeService {
   private paymentService: PaymentService
   private customerInfoService: CustomerInfoService
-  private billingRepo: PaymentBillingRepo
-  private cancelationRepo: CancelationRepo
   private subscriptionUpgradeRepo: SubscriptionUpgradeRepo
+  private sources: UpgradeSources
   private offerService: OfferService
   private logger: Logger
 
   public constructor(pgdb: PgDb, logger: Logger) {
     this.paymentService = new PaymentService()
     this.customerInfoService = new CustomerInfoService(pgdb)
-    this.billingRepo = new BillingRepo(pgdb)
-    this.cancelationRepo = new CancelationRepo(pgdb)
     this.subscriptionUpgradeRepo = new SubscriptionUpgradeRepo(pgdb)
+    this.sources = new UpgradeSources(pgdb, this.paymentService, logger)
     this.offerService = new OfferService(activeOffers())
     this.logger = logger
   }
@@ -59,47 +57,83 @@ export class UpgradeService {
     return this.subscriptionUpgradeRepo.getSubscriptionUpgrade(upgradeId)
   }
 
+  public async getUpgradeSource(upgrade: Upgrade): Promise<UpgradeSource> {
+    return this.sources.forUpgrade(upgrade)
+  }
+
+  /**
+   * What the user could upgrade from. An active legacy membership takes
+   * precedence over a payments subscription.
+   */
+  public async loadAvailabilityContext(
+    userId: string,
+    activeSubscription: Subscription | null | undefined,
+  ): Promise<AvailabilityContext & { upgradeSource: UpgradeSource | null }> {
+    const [legacy, hasUnresolvedUpgrades] = await Promise.all([
+      this.sources.activeLegacyMembership(userId),
+      this.hasUnresolvedUpgrades({ user_id: userId }),
+    ])
+
+    if (legacy) {
+      return {
+        upgradeSource: legacy.upgradeSource,
+        legacyMembershipType: legacy.upgradeSource
+          ? null
+          : legacy.membership.typeName,
+        hasUnresolvedUpgrades,
+      }
+    }
+
+    return {
+      upgradeSource: activeSubscription
+        ? this.sources.fromSubscription(activeSubscription)
+        : null,
+      legacyMembershipType: null,
+      hasUnresolvedUpgrades,
+    }
+  }
+
   public async initializeSubscriptionUpgrade(
     userId: string,
-    subscriptionId: string,
+    source: UpgradeSource,
     args: SubscriptionUpgradeConfig,
   ) {
     this.offerService.isValidSubscriptionOffer(args.offerId)
     const company = this.offerService.getOfferMerchant(args.offerId)
     const subscriptionType = this.offerService.getSubscriptionType(args.offerId)
-    const subscription = await this.validateSubscriptionCanBeUpgraded(
-      subscriptionId,
-    )
+
+    if (await this.hasUnresolvedUpgrades(upgradeSelectFor(source.ref))) {
+      throw new Error('Subscription has unresoved upgrades')
+    }
 
     return await this.subscriptionUpgradeRepo.saveSubscriptionUpgrade({
       userId: userId,
       company: company,
-      subscriptionId: subscription.id,
+      ...source.ref,
       subscriptionType: subscriptionType,
-      scheduledStart: subscription.currentPeriodEnd,
+      scheduledStart: source.currentPeriodEnd,
       upgradeConfig: args,
       status: 'initialized',
     })
   }
 
+  /** @param id subscription or legacy membership id */
   public async cancelSubscriptionUpgrade(
     actor: User,
-    subscriptionId: string,
+    id: string,
   ): Promise<SubscriptionUpgrade> {
-    this.logger.debug(
-      { subscriptionId, actor },
-      'canceling subscription update',
-    )
+    this.logger.debug({ id, actor }, 'canceling subscription update')
 
-    const localSub = await this.validateSubscriptionOwnership(
-      subscriptionId,
-      actor,
-    )
+    const source = await this.sources.byId(id)
+    Auth.Roles.ensureUserIsMeOrInRoles({ id: source.userId }, actor, [
+      'admin',
+      'supporter',
+    ])
 
     const upgrades =
-      await this.subscriptionUpgradeRepo.getUnresolvedSubscriptionUpgrades({
-        subscription_id: localSub.id,
-      })
+      await this.subscriptionUpgradeRepo.getUnresolvedSubscriptionUpgrades(
+        upgradeSelectFor(source.ref),
+      )
 
     if (upgrades.length === 0) {
       throw new Error('no upgrade to cancel')
@@ -112,32 +146,7 @@ export class UpgradeService {
       upgrade.externalId,
     )
 
-    const systemCancelation = await this.cancelationRepo.getOne(
-      {
-        subscriptionId: subscriptionId,
-        category: UPGRADE_CANCELATION_DATA.CATEGORY,
-        reason: UPGRADE_CANCELATION_DATA.REASON,
-        revokedAt: null,
-      },
-      { createdAt: 'desc' },
-    )
-    if (systemCancelation) {
-      await this.cancelationRepo.updateCancelation(systemCancelation.id, {
-        revokedAt: new Date(),
-      })
-      await this.paymentService.updateSubscription(
-        localSub.company,
-        localSub.externalId,
-        {
-          cancel_at_period_end: false,
-        },
-      )
-    } else {
-      this.logger.info(
-        { subscriptionId: subscriptionId },
-        'no system cancelation found. Keeping cancelation state in place',
-      )
-    }
+    await source.revokeCancelation()
 
     return this.subscriptionUpgradeRepo.updateSubscriptionUpgrade(upgrade.id, {
       status: res.status,
@@ -146,28 +155,20 @@ export class UpgradeService {
 
   public async nonInteractiveSubscriptionUpgrade(upgradeId: string) {
     let upgrade = await this.markUpgradeAsProcessing(upgradeId)
-    const subscription = await this.validateNoOtherUpgradesAreInProgress(
-      upgrade,
-    )
+    const source = await this.validateNoOtherUpgradesAreInProgress(upgrade)
     const args = upgrade.upgradeConfig as SubscriptionUpgradeConfig
 
-    this.logger.debug(
-      { subscriptionId: upgrade.subscriptionId },
-      'scheduling subscription update',
-    )
+    this.logger.debug({ source: source.ref }, 'scheduling subscription update')
 
     this.offerService.isValidSubscriptionOffer(args.offerId)
 
-    const { cancelAt: scheduledStart } = await this.registerUpgradeCancelation(
-      subscription,
-    )
+    const scheduledStart = await source.registerCancelation(upgrade.id)
 
     upgrade = await this.subscriptionUpgradeRepo.updateSubscriptionUpgrade(
       upgrade.id,
       {
-        subscriptionId: subscription.id,
         status: 'pending',
-        scheduledStart: new Date(scheduledStart * 1000),
+        scheduledStart,
       },
     )
 
@@ -179,14 +180,19 @@ export class UpgradeService {
 
     const subscriptionUpgrade = await this.paymentService.scheduleSubscription(
       companyName,
-      await this.getCustomerId(companyName, subscription.userId),
+      await this.getCustomerId(companyName, source.userId),
       {
         internalRef: upgrade.id,
         items: items,
         add_invoice_items: additionalItems,
         discounts: discounts,
-        startDate: scheduledStart,
-        metadata: args.metadata,
+        startDate: Math.floor(scheduledStart.getTime() / 1000),
+        metadata: source.ref.membershipId
+          ? {
+              ...args.metadata,
+              [REPUBLIK_PAYMENTS_SUBSCRIPTION_REPLACES]: `monthly_abo:${source.ref.membershipId}`,
+            }
+          : args.metadata,
         collectionMethod: 'charge_automatically',
       },
     )
@@ -263,19 +269,7 @@ export class UpgradeService {
     )
   }
 
-  async hasUnresolvedUpgrades(
-    select:
-      | {
-          'id !='?: string
-          subscription_id: string
-          user_id?: never
-        }
-      | {
-          'id !='?: string
-          subscription_id?: never
-          user_id: string
-        },
-  ) {
+  async hasUnresolvedUpgrades(select: UpgradeSelect) {
     const upgrades =
       await this.subscriptionUpgradeRepo.getUnresolvedSubscriptionUpgrades(
         select,
@@ -335,92 +329,20 @@ export class UpgradeService {
     return await this.customerInfoService.createCustomer(company, userId)
   }
 
-  private async validateSubscriptionOwnership(
-    subscriptionId: string,
-    actor: User,
-  ) {
-    const localSub = await this.getSubscription(subscriptionId)
-
-    Auth.Roles.ensureUserIsMeOrInRoles({ id: localSub?.userId }, actor, [
-      'admin',
-      'supporter',
-    ])
-
-    return localSub
-  }
-
-  private async getSubscription(subscriptionId: string): Promise<Subscription> {
-    const localSub = await this.billingRepo.getSubscription({
-      id: subscriptionId,
-    })
-
-    if (!localSub) {
-      throw new Error('Unknown subscription')
-    }
-
-    return localSub
-  }
-
-  private async registerUpgradeCancelation(
-    localSub: Subscription,
-  ): Promise<{ cancelAt: number }> {
-    if (localSub.cancelAtPeriodEnd && localSub.cancelAt) {
-      return { cancelAt: Math.floor(localSub.cancelAt.getTime() / 1000) }
-    }
-
-    await this.cancelationRepo.insertCancelation(localSub.id, {
-      category: UPGRADE_CANCELATION_DATA.CATEGORY,
-      reason: UPGRADE_CANCELATION_DATA.REASON,
-      suppressConfirmation: true,
-      suppressWinback: true,
-    })
-
-    const remoteSub = await this.paymentService.updateSubscription(
-      localSub.company,
-      localSub.externalId,
-      {
-        cancel_at_period_end: true,
-      },
-    )
-
-    return { cancelAt: remoteSub.cancel_at! }
-  }
-
-  private async validateSubscriptionCanBeUpgraded(subscriptionId: string) {
-    const localSub = await this.billingRepo.getSubscription({
-      id: subscriptionId,
-    })
-
-    if (!localSub) {
-      throw new Error('Unknown subscription')
-    }
-
-    if (await this.hasUnresolvedUpgrades({ subscription_id: subscriptionId })) {
-      throw new Error('Subscription has unresoved upgrades')
-    }
-    return localSub
-  }
-
   private async validateNoOtherUpgradesAreInProgress(
     upgrade: Upgrade,
-  ): Promise<Subscription> {
+  ): Promise<UpgradeSource> {
+    const source = await this.sources.forUpgrade(upgrade)
+
     const inProgress = await this.hasUnresolvedUpgrades({
       'id !=': upgrade.id,
-      subscription_id: upgrade.subscriptionId,
+      ...upgradeSelectFor(source.ref),
     })
     if (inProgress) {
       throw new Error('Other Upgrade in progress')
     }
 
-    const subscription = await this.billingRepo.getSubscription({
-      id: upgrade.subscriptionId,
-    })
-
-    if (!subscription) {
-      throw new Error('Unknown subscription')
-    }
-
-    return subscription
+    return source
   }
 
   async buildUpgradeItems(

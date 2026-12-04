@@ -2,13 +2,7 @@ import Stripe from 'stripe'
 import { PaymentService } from '../services/PaymentService'
 import { PgDb } from 'pogi'
 import { SubscriptionService } from '../services/SubscriptionService'
-import {
-  APIDiscountResult,
-  Offer,
-  OfferAPIResult,
-  OfferAvailability,
-  Subscription,
-} from '../types'
+import { APIDiscountResult, Offer, OfferAPIResult } from '../types'
 import { UpgradeService } from '../services/UpgradeService'
 import { Logger } from '@orbiting/backend-modules-types'
 import {
@@ -18,21 +12,24 @@ import {
   promotionToDiscount,
 } from './utils'
 import { OfferService } from '../services/OfferService'
+import {
+  Availability,
+  AvailabilityContext,
+  EMPTY_AVAILABILITY_CONTEXT,
+  resolveOfferAvailability,
+} from './availability'
 
 export class OfferBuilder {
   private offerService: OfferService
   private paymentService: PaymentService
   private subscriptionService: SubscriptionService
   private upgradeService: UpgradeService
-  private pgdb: PgDb
   private offers: Offer[]
   private promoCode?: string
   private priceData?: Stripe.Price[]
   private context: {
     userId?: string
-    activeSubscription?: Promise<Subscription | null>
-    activeMembership?: Promise<any | null>
-    hasUnresolvedUpgrades?: Promise<boolean | null>
+    availability?: Promise<AvailabilityContext>
   }
 
   constructor(
@@ -46,7 +43,6 @@ export class OfferBuilder {
     this.paymentService = paymentService
     this.subscriptionService = new SubscriptionService(pgdb)
     this.upgradeService = new UpgradeService(pgdb, logger)
-    this.pgdb = pgdb
     this.context = {}
 
     this.offers = Array.isArray(offer) ? offer : [offer]
@@ -58,29 +54,14 @@ export class OfferBuilder {
     if (this.context.userId) {
       const userId = this.context.userId
 
-      this.context.activeSubscription = (async () => {
+      this.context.availability = (async () => {
         const subs = await this.subscriptionService.listSubscriptions(userId, [
           'active',
           'past_due',
           'unpaid',
         ])
-
-        return subs[0]
+        return this.upgradeService.loadAvailabilityContext(userId, subs[0])
       })()
-      this.context.activeMembership = (async () => {
-        const activeMembership = await this.pgdb.public.memberships.find({
-          userId: userId,
-          active: true,
-        })
-        return activeMembership[0]
-      })()
-      this.context.hasUnresolvedUpgrades = (async () => {
-        return await this.upgradeService.hasUnresolvedUpgrades({
-          user_id: userId,
-        })
-      })()
-    } else {
-      this.context.activeSubscription = (async () => null)()
     }
 
     return this
@@ -125,57 +106,12 @@ export class OfferBuilder {
     }
   }
 
-  private async resolveAvailability(
-    offer: Offer,
-  ): Promise<{ kind: OfferAvailability; startDate?: Date }> {
-    const sub = await this.context.activeSubscription
-    const membership = await this.context.activeMembership
-    const hasUnresolvedUpgreads = await this.context.hasUnresolvedUpgrades
-
-    if (offer.id.startsWith('GIFT')) return { kind: 'PURCHASABLE' }
-
-    if (membership?.active) {
-      const typeName = await this.getPledgeMembershipTypeName(
-        membership.membershipTypeId,
-      )
-
-      if (
-        offer.id === 'DONATION' &&
-        (typeName.name === 'ABO' || typeName.name === 'BENEFACTOR_ABO')
-      ) {
-        return { kind: 'PURCHASABLE', startDate: new Date() }
-      }
-
-      return { kind: 'UNAVAILABLE' }
-    }
-
-    if (sub) {
-      if (this.offerService.resolveUpgradePaths(sub.type).includes(offer.id)) {
-        if (hasUnresolvedUpgreads && offer.id !== 'DONATION') {
-          return { kind: 'UNAVAILABLE_UPGRADE_PENDING' }
-        }
-        if (offer.id === 'DONATION') {
-          return { kind: 'PURCHASABLE', startDate: new Date() }
-        }
-
-        return { kind: 'UPGRADEABLE', startDate: sub.currentPeriodEnd }
-      } else {
-        const [offerType] = offer.id.split('_')
-        const [supType] = sub.type.split('_')
-
-        if (offerType === supType) return { kind: 'UNAVAILABLE_CURRENT' }
-
-        return { kind: 'UNAVAILABLE' }
-      }
-    }
-
-    if (offer.id === 'DONATION') {
-      // dontains are only available for members of Project R which should
-      // be covered by the cases above...
-      return { kind: 'UNAVAILABLE' }
-    }
-
-    return { kind: 'PURCHASABLE', startDate: new Date() }
+  private async resolveAvailability(offer: Offer): Promise<Availability> {
+    return resolveOfferAvailability(
+      offer.id,
+      (await this.context.availability) ?? EMPTY_AVAILABILITY_CONTEXT,
+      this.offerService,
+    )
   }
 
   private async resolveDiscount(
@@ -228,12 +164,5 @@ export class OfferBuilder {
           }
         : undefined,
     }
-  }
-
-  private async getPledgeMembershipTypeName(typeId: string) {
-    return this.pgdb.public.membershipTypes.findFirst(
-      { id: typeId },
-      { fields: ['name'] },
-    )
   }
 }
