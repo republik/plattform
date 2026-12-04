@@ -1,7 +1,7 @@
 'use client'
 
-import { OfferOptionRadio } from '@/app/kampagne/components/campaign-offer-options'
 import { Button } from '@/app/components/ui/button'
+import { OfferOptionRadio } from '@/app/kampagne/components/campaign-offer-options'
 import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
 import { getUTMSessionStorage } from '@/app/lib/analytics/utm-session-storage'
 import { usePlatformInformation } from '@/app/lib/hooks/usePlatformInformation'
@@ -129,7 +129,7 @@ export function Offers({
                   fontSize: 's',
                 })}
               >
-                19&thinsp;% günstiger als ein Monats-Abo
+                12&thinsp;% günstiger als ein Monats-Abo
               </span>
             </span>
           </OfferOptionRadio>
