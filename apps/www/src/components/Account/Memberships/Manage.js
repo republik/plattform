@@ -1,4 +1,8 @@
 import { gql } from '@apollo/client'
+import {
+  CancelUpgradeMagazineSubscriptionDocument,
+  MyBelongingsDocument,
+} from '#graphql/republik-api/__generated__/gql/graphql'
 import { graphql } from '@apollo/client/react/hoc'
 
 import { A, colors, InlineSpinner } from '@project-r/styleguide'
@@ -22,6 +26,7 @@ const Actions = ({
   hasWaitingMemberships,
   reactivate,
   setAutoPay,
+  cancelUpgrade,
 }) => {
   const [{ updating, remoteError }, setState] = useState({})
   const { inNativeApp } = useInNativeApp()
@@ -52,6 +57,47 @@ const Actions = ({
               </A>
             </Link>
           </P>
+        )}
+      </>
+    )
+  }
+
+  // a pending upgrade (MONTHLY_ABO to a Mitgliedschaft) replaces all other
+  // actions: reactivating is refused by the API until the upgrade is canceled
+  if (membership.upgrade) {
+    return (
+      <>
+        <P>
+          <A
+            href='#cancelUpgrade'
+            onClick={(e) => {
+              e.preventDefault()
+              setState({
+                updating: true,
+              })
+              cancelUpgrade({
+                // the membership id, NOT the upgrade id
+                subscriptionId: membership.id,
+              })
+                .then(() => {
+                  setState({
+                    updating: false,
+                    remoteError: undefined,
+                  })
+                })
+                .catch((error) => {
+                  setState({
+                    updating: false,
+                    remoteError: errorToString(error),
+                  })
+                })
+            }}
+          >
+            {t('magazineSubscriptionUpgrade/cancel')}
+          </A>
+        </P>
+        {!!remoteError && (
+          <P style={{ color: colors.error, marginTop: 10 }}>{remoteError}</P>
         )}
       </>
     )
@@ -262,6 +308,17 @@ const ManageActions = compose(
       setAutoPay: (variables) => mutate({ variables }),
     }),
   }),
+  graphql(CancelUpgradeMagazineSubscriptionDocument, {
+    props: ({ mutate }) => ({
+      cancelUpgrade: (variables) =>
+        mutate({
+          variables,
+          // renew and upgrade of the membership change
+          refetchQueries: [{ query: MyBelongingsDocument }],
+          awaitRefetchQueries: true,
+        }),
+    }),
+  }),
 )(Actions)
 
 const Manage = ({
@@ -324,6 +381,19 @@ const Manage = ({
               'memberships/latestPeriod/ended',
             ],
             { formattedEndDate },
+          )}
+        </P>
+      )}
+      {!!membership.upgrade && (
+        <P>
+          {t(
+            `magazineSubscriptionUpgrade/description/${membership.upgrade.subscriptionType}`,
+            {
+              startAt: formatDate(new Date(membership.upgrade.scheduledStart)),
+              amount: (membership.upgrade.billingDetails.total / 100).toFixed(
+                0,
+              ),
+            },
           )}
         </P>
       )}
