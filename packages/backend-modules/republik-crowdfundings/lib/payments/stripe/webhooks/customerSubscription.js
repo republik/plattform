@@ -6,6 +6,7 @@ const { enforceSubscriptions } = require('../../../Mail')
 const activateMembership = require('../../../activateMembership')
 const { forUpdate } = require('../../Pledge')
 const electDormantMembership = require('../../../electDormantMembership')
+const { UPGRADE_REF_METADATA_KEY } = require('../../../pendingUpgrade')
 
 const DEV = process.env.NODE_ENV ? process.env.NODE_ENV !== 'production' : true
 
@@ -17,6 +18,11 @@ module.exports = {
   handle: async (event, pgdb, t) => {
     const subscription = event.data.object
     const pledgeId = subscription.metadata.pledgeId
+    // ended because the user upgraded to a new subscription (payments module):
+    // no ended mail, mailchimp is synced when the new subscription is created
+    const endedByUpgrade =
+      subscription.status === 'canceled' &&
+      !!subscription.metadata[UPGRADE_REF_METADATA_KEY]
 
     if (!pledgeId) {
       // new subscriptions do not contain a pledge id skip this event handler
@@ -86,7 +92,11 @@ module.exports = {
 
           if (changeoverMembership) {
             await activateMembership(changeoverMembership, user, t, transaction)
-          } else if (existingMembership.active && !changeoverMembership) {
+          } else if (
+            existingMembership.active &&
+            !changeoverMembership &&
+            !endedByUpgrade
+          ) {
             await sendMailTemplate(
               {
                 to: user.email,
@@ -117,7 +127,9 @@ module.exports = {
           }
         }
 
-        await enforceSubscriptions({ pgdb, userId: pledge.userId })
+        if (!endedByUpgrade) {
+          await enforceSubscriptions({ pgdb, userId: pledge.userId })
+        }
 
         return 200
       },

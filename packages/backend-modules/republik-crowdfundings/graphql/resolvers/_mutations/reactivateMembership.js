@@ -9,6 +9,7 @@ const createSubscription = require('../../../lib/payments/stripe/createSubscript
 const getSubscription = require('../../../lib/payments/stripe/getSubscription')
 const getClients = require('../../../lib/payments/stripe/clients')
 const reactivateSubscription = require('../../../lib/payments/stripe/reactivateSubscription')
+const { hasPendingUpgrade } = require('../../../lib/pendingUpgrade')
 
 module.exports = async (_, args, context) => {
   const {
@@ -19,6 +20,12 @@ module.exports = async (_, args, context) => {
   } = context
   const now = new Date()
   const { id: membershipId } = args
+
+  // outside the try block: throwError would replace the message
+  if (await hasPendingUpgrade(membershipId, pgdb)) {
+    throw new Error(t('api/membership/reactivate/upgradePending'))
+  }
+
   const transaction = await pgdb.transactionBegin()
   try {
     const membership = await transaction
