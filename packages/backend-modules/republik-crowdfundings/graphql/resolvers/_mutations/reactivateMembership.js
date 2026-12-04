@@ -20,11 +20,7 @@ module.exports = async (_, args, context) => {
   } = context
   const now = new Date()
   const { id: membershipId } = args
-
-  // outside the try block: throwError would replace the message
-  if (await hasPendingUpgrade(membershipId, pgdb)) {
-    throw new Error(t('api/membership/reactivate/upgradePending'))
-  }
+  let upgradePendingError
 
   const transaction = await pgdb.transactionBegin()
   try {
@@ -52,6 +48,13 @@ module.exports = async (_, args, context) => {
       id: membership.userId,
     })
     Roles.ensureUserIsMeOrInRoles(user, me, ['supporter'])
+
+    if (await hasPendingUpgrade(membershipId, transaction)) {
+      upgradePendingError = new Error(
+        t('api/membership/reactivate/upgradePending'),
+      )
+      throw upgradePendingError
+    }
 
     const activeMembership = await transaction.public.memberships.findFirst({
       'id !=': membershipId,
@@ -205,6 +208,10 @@ module.exports = async (_, args, context) => {
     return newMembership
   } catch (e) {
     await transaction.transactionRollback()
+    // throwError would replace the message
+    if (e === upgradePendingError) {
+      throw e
+    }
     throwError(e, { membershipId, t, kind: 'reactivateMembership' })
   }
 }
