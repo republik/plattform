@@ -70,6 +70,11 @@ type MagazineSubscription {
 }
 
 
+extend type Membership {
+  "pending upgrade of a legacy MONTHLY_ABO to a new subscription"
+  upgrade: MagazineSubscriptionUpgrade
+}
+
 type DonationInfo {
   amount: Int!
 }
@@ -274,7 +279,9 @@ type MagazineSubscriptionUpgrade {
   id: String!
   userId: String!
   subscriptionType: MagazineSubscriptionType
-  subscriptionId: String!
+  "null for upgrades of a legacy membership, see membershipId"
+  subscriptionId: String
+  membershipId: String
   status: String!
   company: CompanyName!
   paymentMethod: String

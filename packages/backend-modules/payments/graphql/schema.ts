@@ -30,6 +30,7 @@ type mutations {
     donationAmount: Int!
   ): MagazineSubscription!
   createStripeCustomerPortalSession(companyName: CompanyName): CustomerPortalSession
+  "subscriptionId: id of a MagazineSubscription or a legacy Membership"
   cancelUpgradeMagazineSubscription(
     subscriptionId: ID!
   ): MagazineSubscriptionUpgrade

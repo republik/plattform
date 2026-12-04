@@ -8,7 +8,7 @@ import { t } from '@orbiting/backend-modules-translate'
 
 export type UpgradeNotifierArgs = {
   company: Company
-  currentSubscription: Subscription
+  currentSubscription: Pick<Subscription, 'type'>
   upgrade: Upgrade
   invoice: Stripe.Invoice
 }
