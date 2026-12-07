@@ -25,7 +25,6 @@ export async function processCheckoutCompleted(
     case 'setup': {
       return new SetupWorkflow(
         new PaymentService(),
-        new SubscriptionService(ctx.pgdb),
         new CustomerInfoService(ctx.pgdb),
         new InvoiceService(ctx.pgdb),
         new UpgradeService(ctx.pgdb, ctx.logger),

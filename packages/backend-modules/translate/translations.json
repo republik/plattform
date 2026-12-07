@@ -65,6 +65,10 @@
       "value": "Sie haben bereits eine andere, aktive Mitgliedschaft."
     },
     {
+      "key": "api/membership/reactivate/upgradePending",
+      "value": "Ihr Abonnement kann nicht reaktiviert werden, weil bereits ein Wechsel zu einer Mitgliedschaft geplant ist. Bitte brechen Sie zuerst den Wechsel ab."
+    },
+    {
       "key": "api/membership/cancel/isInactive",
       "value": "Das Abonnement ist bereits deaktiviert."
     },

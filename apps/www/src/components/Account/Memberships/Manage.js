@@ -1,4 +1,8 @@
 import { gql } from '@apollo/client'
+import {
+  CancelUpgradeMagazineSubscriptionDocument,
+  MyBelongingsDocument,
+} from '#graphql/republik-api/__generated__/gql/graphql'
 import { graphql } from '@apollo/client/react/hoc'
 
 import { A, colors, InlineSpinner } from '@project-r/styleguide'
@@ -13,7 +17,7 @@ import { useInNativeApp } from '@/lib/withInNativeApp'
 import withT from '@/lib/withT'
 
 import TokenPackageLink from '../../Link/TokenPackage'
-import { Item as AccountItem, P } from '../Elements'
+import { EditButton, Item as AccountItem, P } from '../Elements'
 
 const Actions = ({
   t,
@@ -22,6 +26,7 @@ const Actions = ({
   hasWaitingMemberships,
   reactivate,
   setAutoPay,
+  cancelUpgrade,
 }) => {
   const [{ updating, remoteError }, setState] = useState({})
   const { inNativeApp } = useInNativeApp()
@@ -52,6 +57,48 @@ const Actions = ({
               </A>
             </Link>
           </P>
+        )}
+      </>
+    )
+  }
+
+  // a pending upgrade (MONTHLY_ABO to a Mitgliedschaft) replaces all other
+  // actions: reactivating is refused by the API until the upgrade is canceled
+  if (membership.upgrade) {
+    return (
+      <>
+        <div>
+          <EditButton
+            onClick={() => {
+              if (updating) {
+                return
+              }
+              setState({
+                updating: true,
+              })
+              cancelUpgrade({
+                // the membership id, NOT the upgrade id
+                subscriptionId: membership.id,
+              })
+                .then(() => {
+                  setState({
+                    updating: false,
+                    remoteError: undefined,
+                  })
+                })
+                .catch((error) => {
+                  setState({
+                    updating: false,
+                    remoteError: errorToString(error),
+                  })
+                })
+            }}
+          >
+            {t('magazineSubscriptionUpgrade/cancel')}
+          </EditButton>
+        </div>
+        {!!remoteError && (
+          <P style={{ color: colors.error, marginTop: 10 }}>{remoteError}</P>
         )}
       </>
     )
@@ -121,22 +168,32 @@ const Actions = ({
                 {t.elements(
                   `memberships/${membership.type.name}/manage/upgrade/link`,
                   {
-                    buyLink: (
-                      <Link
-                        href={{
-                          pathname: '/angebote',
-                          query: { package: 'ABO' },
-                        }}
-                        passHref
-                        legacyBehavior
-                      >
-                        <A>
+                    buyLink:
+                      membership.type.name === 'MONTHLY_ABO' ? (
+                        // upgrade through the shop, see payments UpgradeService
+                        <A
+                          href={`${process.env.NEXT_PUBLIC_SHOP_BASE_URL}/angebot/YEARLY`}
+                        >
                           {t(
                             `memberships/${membership.type.name}/manage/upgrade/link/buyText`,
                           )}
                         </A>
-                      </Link>
-                    ),
+                      ) : (
+                        <Link
+                          href={{
+                            pathname: '/angebote',
+                            query: { package: 'ABO' },
+                          }}
+                          passHref
+                          legacyBehavior
+                        >
+                          <A>
+                            {t(
+                              `memberships/${membership.type.name}/manage/upgrade/link/buyText`,
+                            )}
+                          </A>
+                        </Link>
+                      ),
                   },
                 )}
               </P>
@@ -262,6 +319,17 @@ const ManageActions = compose(
       setAutoPay: (variables) => mutate({ variables }),
     }),
   }),
+  graphql(CancelUpgradeMagazineSubscriptionDocument, {
+    props: ({ mutate }) => ({
+      cancelUpgrade: (variables) =>
+        mutate({
+          variables,
+          // renew and upgrade of the membership change
+          refetchQueries: [{ query: MyBelongingsDocument }],
+          awaitRefetchQueries: true,
+        }),
+    }),
+  }),
 )(Actions)
 
 const Manage = ({
@@ -293,18 +361,22 @@ const Manage = ({
         })
       }
     >
-      {membership.active && !!latestPeriod && !overdue && (
-        <P>
-          {t.first(
-            [
-              `memberships/${membership.type.name}/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
-              `memberships/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
-            ],
-            { formattedEndDate },
-            '',
-          )}
-        </P>
-      )}
+      {/* a pending upgrade states the end date itself, see below */}
+      {membership.active &&
+        !!latestPeriod &&
+        !overdue &&
+        !membership.upgrade && (
+          <P>
+            {t.first(
+              [
+                `memberships/${membership.type.name}/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
+                `memberships/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
+              ],
+              { formattedEndDate },
+              '',
+            )}
+          </P>
+        )}
       {membership.active && !!latestPeriod && overdue && (
         <P>
           {t.first(
@@ -324,6 +396,19 @@ const Manage = ({
               'memberships/latestPeriod/ended',
             ],
             { formattedEndDate },
+          )}
+        </P>
+      )}
+      {!!membership.upgrade && (
+        <P>
+          {t(
+            `magazineSubscriptionUpgrade/description/${membership.upgrade.subscriptionType}`,
+            {
+              startAt: formatDate(new Date(membership.upgrade.scheduledStart)),
+              amount: (membership.upgrade.billingDetails.total / 100).toFixed(
+                0,
+              ),
+            },
           )}
         </P>
       )}

@@ -1,7 +1,6 @@
 import Stripe from 'stripe'
 import { Company, MailNotifier, PaymentWorkflow } from '../types'
 import { PaymentService } from '../services/PaymentService'
-import { SubscriptionService } from '../services/SubscriptionService'
 import { CustomerInfoService } from '../services/CustomerInfoService'
 import { UpgradeService } from '../services/UpgradeService'
 import { Logger } from '@orbiting/backend-modules-types'
@@ -18,7 +17,6 @@ export class SetupWorkflow
 {
   constructor(
     private readonly paymentService: PaymentService,
-    private readonly subscriptionService: SubscriptionService,
     private readonly customerInfoService: CustomerInfoService,
     private readonly invoiceService: InvoiceService,
     private readonly upgradeService: UpgradeService,
@@ -135,12 +133,8 @@ export class SetupWorkflow
       throw Error('Unexpected error: User does not exist')
     }
 
-    const current = await this.subscriptionService.getSubscription({
-      id: upgrade.subscriptionId!,
-    })
-    if (!current) {
-      throw Error('Unexpected error: Current subscription does not exist')
-    }
+    // subscription or legacy membership
+    const current = await this.upgradeService.getUpgradeSource(upgrade)
 
     this.logger.debug({ company, event: event.id, email: user.email })
 

@@ -11,7 +11,8 @@ export type UpgradeStatus =
 export type Upgrade = {
   id: string
   userId: string
-  subscriptionId: string
+  subscriptionId: string | null
+  membershipId: string | null
   subscriptionType: SubscriptionType | null
   externalId: string
   status: UpgradeStatus
@@ -20,6 +21,13 @@ export type Upgrade = {
   createdAt: Date
   updatedAt: Date
 }
+
+// exactly one of subscription_id, membership_id or user_id
+export type UpgradeSelect = { 'id !='?: string } & (
+  | { subscription_id: string; membership_id?: never; user_id?: never }
+  | { subscription_id?: never; membership_id: string; user_id?: never }
+  | { subscription_id?: never; membership_id?: never; user_id: string }
+)
 
 export class SubscriptionUpgradeRepo {
   private pgdb: PgDb
@@ -38,9 +46,7 @@ export class SubscriptionUpgradeRepo {
   }
 
   async getUnresolvedSubscriptionUpgrades(
-    select:
-      | { 'id !='?: string; subscription_id: string; user_id?: never }
-      | { 'id !='?: string; subscription_id?: never; user_id: string },
+    select: UpgradeSelect,
   ): Promise<Upgrade[]> {
     const records = await this.pgdb.payments.subscription_upgrades.find({
       ...select,
@@ -64,6 +70,7 @@ export class SubscriptionUpgradeRepo {
       userId: string
       company: Company
       subscriptionId: string
+      membershipId: string
       subscriptionType: string | null
       externalId: string
       status: string
@@ -75,6 +82,7 @@ export class SubscriptionUpgradeRepo {
       user_id: args.userId,
       company: args.company,
       subscription_id: args.subscriptionId,
+      membership_id: args.membershipId,
       subscription_type: args.subscriptionType,
       external_id: args.externalId,
       status: args.status,
