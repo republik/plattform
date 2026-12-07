@@ -17,7 +17,7 @@ import { useInNativeApp } from '@/lib/withInNativeApp'
 import withT from '@/lib/withT'
 
 import TokenPackageLink from '../../Link/TokenPackage'
-import { Item as AccountItem, P } from '../Elements'
+import { EditButton, Item as AccountItem, P } from '../Elements'
 
 const Actions = ({
   t,
@@ -67,11 +67,12 @@ const Actions = ({
   if (membership.upgrade) {
     return (
       <>
-        <P>
-          <A
-            href='#cancelUpgrade'
-            onClick={(e) => {
-              e.preventDefault()
+        <div>
+          <EditButton
+            onClick={() => {
+              if (updating) {
+                return
+              }
               setState({
                 updating: true,
               })
@@ -94,8 +95,8 @@ const Actions = ({
             }}
           >
             {t('magazineSubscriptionUpgrade/cancel')}
-          </A>
-        </P>
+          </EditButton>
+        </div>
         {!!remoteError && (
           <P style={{ color: colors.error, marginTop: 10 }}>{remoteError}</P>
         )}
@@ -360,18 +361,22 @@ const Manage = ({
         })
       }
     >
-      {membership.active && !!latestPeriod && !overdue && (
-        <P>
-          {t.first(
-            [
-              `memberships/${membership.type.name}/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
-              `memberships/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
-            ],
-            { formattedEndDate },
-            '',
-          )}
-        </P>
-      )}
+      {/* a pending upgrade states the end date itself, see below */}
+      {membership.active &&
+        !!latestPeriod &&
+        !overdue &&
+        !membership.upgrade && (
+          <P>
+            {t.first(
+              [
+                `memberships/${membership.type.name}/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
+                `memberships/latestPeriod/renew/${membership.renew}/autoPay/${membership.autoPay}`,
+              ],
+              { formattedEndDate },
+              '',
+            )}
+          </P>
+        )}
       {membership.active && !!latestPeriod && overdue && (
         <P>
           {t.first(
