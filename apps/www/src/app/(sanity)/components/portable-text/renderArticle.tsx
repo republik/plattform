@@ -23,6 +23,7 @@ import {
   Sub,
   Sup,
 } from '@/app/(sanity)/components/portable-text/marks'
+import { NewsletterArticleBlock } from '@/app/(sanity)/components/newsletters/newsletter-article-block'
 import { Note } from '@/app/(sanity)/components/portable-text/note'
 import { PullQuote } from '@/app/(sanity)/components/portable-text/pull-quote'
 import { SeriesNav } from '@/app/(sanity)/components/portable-text/series-nav'
@@ -53,6 +54,7 @@ const articleComponents: Partial<PortableTextReactComponents> = {
     embedTwitter: ({ value }) => <EmbedTwitter value={value} />,
     audio: ({ value }) => <AudioEmbed value={value} />,
     seriesNav: SeriesNav,
+    newsletterSignupBlock: NewsletterArticleBlock,
     // This is the web, we never render emailOnly/voiceTag/conditionals/author blocks :)
     emailOnly: () => null,
     voiceTag: () => null,
