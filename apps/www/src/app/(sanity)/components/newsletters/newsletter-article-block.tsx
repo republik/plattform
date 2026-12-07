@@ -9,7 +9,7 @@ export async function NewsletterArticleBlock({
 }: {
   value: { newsletter: { _ref: string } }
 }) {
-  const [newsletter, { me }] = await Promise.all([
+  const [newsletter, { hasActiveMembership }] = await Promise.all([
     sanityClientFetch(
       NEWSLETTER_QUERY,
       { id: value.newsletter._ref },
@@ -18,8 +18,8 @@ export async function NewsletterArticleBlock({
     getMe(),
   ])
 
-  // we only show the block to logged out readers
-  if (me || !newsletter) {
+  // we only show the block to non-members
+  if (hasActiveMembership || !newsletter) {
     return null
   }
 
