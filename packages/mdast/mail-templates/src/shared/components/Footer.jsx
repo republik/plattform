@@ -42,7 +42,7 @@ const ProjectRFooter = () => (
       />
     </a>
     <p style={{ ...paragraphStyle, marginTop: 0 }}>
-      Project R Genossenschaft, Sihlhallenstrasse 1, 8004 Zürich
+      Project R Genossenschaft, Hafnerstrasse 43, 8005 Zürich
     </p>
   </>
 )
@@ -156,7 +156,7 @@ const Footer = ({ meta }) => {
         />
       </a>
       <p style={{ ...paragraphStyle, marginTop: 0 }}>
-        Republik AG, Sihlhallenstrasse{'\u2060'} 1, 8004{'\u2060'} Zürich
+        Republik AG, Hafnerstrasse{'\u2060'} 43, 8005{'\u2060'} Zürich
       </p>
       {isProjectR && <ProjectRFooter />}
     </Center>
