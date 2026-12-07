@@ -1,5 +1,6 @@
 import { NEWSLETTER_QUERY } from '@/app/(sanity)/groq/newsletter-query'
 import { sanityClientFetch } from '@/app/(sanity)/lib/fetch'
+import { getMe } from '@/app/lib/auth/me'
 import { css } from '@republik/theme/css'
 import NewsletterArticleCard from './newsletter-article-card'
 
@@ -8,13 +9,17 @@ export async function NewsletterArticleBlock({
 }: {
   value: { newsletter: { _ref: string } }
 }) {
-  const newsletter = await sanityClientFetch(
-    NEWSLETTER_QUERY,
-    { id: value.newsletter._ref },
-    { tag: 'newsletter-article-block' },
-  )
+  const [newsletter, { me }] = await Promise.all([
+    sanityClientFetch(
+      NEWSLETTER_QUERY,
+      { id: value.newsletter._ref },
+      { tag: 'newsletter-article-block' },
+    ),
+    getMe(),
+  ])
 
-  if (!newsletter) {
+  // we only show the block to logged out readers
+  if (me || !newsletter) {
     return null
   }
 
