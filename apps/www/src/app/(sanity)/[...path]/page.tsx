@@ -30,13 +30,18 @@ export async function generateMetadata({
     return { title: 'Artikel nicht gefunden' }
   }
 
+  const url = new URL(slug, process.env.NEXT_PUBLIC_BASE_URL)
+
   return {
     title: data.title,
     description: data.description,
+    // canonical URL is set to make sure no duplicate content is indexed
+    // potentially containing UTM tags in the URL
+    alternates: { canonical: url },
     openGraph: {
       title: data.title,
       description: data?.description,
-      url: new URL(slug, process.env.NEXT_PUBLIC_BASE_URL),
+      url,
       images: getSocialImage(data, slug) ?? DEFAULT_SOCIAL_IMAGE,
     },
   }
