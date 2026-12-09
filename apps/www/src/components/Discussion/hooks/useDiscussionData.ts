@@ -1,6 +1,6 @@
-import { useEffect } from 'react'
-import { ApolloError, ApolloQueryResult } from '@apollo/client'
-import { COMMENT_SUBSCRIPTION } from '../graphql/documents'
+import { useEffect, useRef } from 'react'
+import { ApolloError, ApolloQueryResult, useQuery } from '@apollo/client'
+import { DISCUSSION_NEW_COMMENTS_QUERY } from '../graphql/documents'
 import produce from '@/lib/immer'
 import { bumpCounts, mergeComment, mergeComments } from '../graphql/store'
 import {
@@ -10,12 +10,55 @@ import {
 } from '../graphql/queries/DiscussionQuery.graphql'
 
 // TODO: Add proper type
-type CommentSubscriptionData = {
-  comment: any
+type NewCommentsData = {
+  comments: { nodes: any[] }
 }
 
-type CommentSubscriptionVariables = {
+type NewCommentsVariables = {
   discussionId: string
+  first: number
+}
+
+const COMMENTS_POLL_INTERVAL_MS = 45_000
+// Comments fetched per poll. If more than this are written between two polls,
+// only the newest ones are picked up; the rest show up on the next reload.
+const POLL_COMMENTS_COUNT = 20
+
+/**
+ * Merge a comment written by someone else into the loaded discussion.
+ *
+ * The Comment object in the cache is updated regardless. We only take care
+ * of the Discussion object: show the comment right away if it is the first
+ * one, otherwise just bump the counts and let the user click "Load More".
+ * Comments the current user wrote are already merged by the submit mutation;
+ * bumpCounts / mergeComment dedupe those by ID.
+ */
+function applyNewComment(
+  previousResult: DiscussionQuery,
+  comment: any,
+  {
+    initialParentId,
+    activeTag,
+  }: { initialParentId?: string; activeTag?: string },
+): DiscussionQuery {
+  if (!previousResult?.discussion) {
+    return previousResult
+  }
+  if (initialParentId && !comment.parentIds.includes(initialParentId)) {
+    return previousResult
+  }
+  if (
+    previousResult.discussion.comments.nodes.some((n) => n.id === comment.id)
+  ) {
+    return previousResult
+  }
+  if (previousResult.discussion.comments.totalCount === 0) {
+    return produce(
+      previousResult,
+      mergeComment({ comment, initialParentId, activeTag }),
+    )
+  }
+  return produce(previousResult, bumpCounts({ comment, initialParentId }))
 }
 
 type DiscussionOptions = {
@@ -53,7 +96,7 @@ function useDiscussionData(
     error,
     loading,
     fetchMore,
-    subscribeToMore,
+    updateQuery,
     refetch,
     previousData,
   } = useDiscussionQuery({
@@ -110,59 +153,56 @@ function useDiscussionData(
 
   const initialParentId = options.parentId
   const loadedDiscussionId = discussion?.id
+
+  /*
+   * Pick up comments of other users by polling the newest comments. This is
+   * a separate query (instead of polling DISCUSSION_QUERY) so that comments
+   * loaded via fetchMore are not overwritten.
+   */
+  const { data: newCommentsData } = useQuery<
+    NewCommentsData,
+    NewCommentsVariables
+  >(DISCUSSION_NEW_COMMENTS_QUERY, {
+    variables: { discussionId: loadedDiscussionId, first: POLL_COMMENTS_COUNT },
+    skip: !loadedDiscussionId,
+    fetchPolicy: 'network-only',
+    pollInterval: COMMENTS_POLL_INTERVAL_MS,
+    skipPollAttempt: () => document.hidden,
+  })
+
+  // IDs of comments already known. null until the first poll response arrived.
+  const seenCommentIds = useRef<{
+    discussionId: string
+    ids: Set<string>
+  } | null>(null)
+
   useEffect(() => {
-    if (!loadedDiscussionId) {
+    const nodes = newCommentsData?.comments?.nodes
+    if (!loadedDiscussionId || !nodes) {
       return
     }
-    return subscribeToMore<
-      CommentSubscriptionData,
-      CommentSubscriptionVariables
-    >({
-      document: COMMENT_SUBSCRIPTION,
-      variables: { discussionId: loadedDiscussionId },
-      updateQuery: (previousResult, { subscriptionData }) => {
-        /*
-         * Regardless of what we do here, the Comment object in the cache will be updated.
-         * We only have to take care of updating objects other than the Comment, like in
-         * this case update the Discussion object. This is why we only care about the
-         * 'CREATED' mutation and ignore 'DELETED' (which can't happen anyways) and 'UPDATED'.
-         */
-        if (
-          subscriptionData.data &&
-          subscriptionData.data.comment.mutation === 'CREATED'
-        ) {
-          const comment = subscriptionData.data.comment.node
-
-          if (initialParentId && !comment.parentIds.includes(initialParentId)) {
-            return previousResult
-          }
-
-          /*
-           * Ignore updates related to comments we created in the current client session.
-           * If this is the first comment in the discussion, show it immediately. Otherwise
-           * just bump the counts and let the user click the "Load More" buttons.
-           */
-          if (previousResult.discussion.comments.totalCount === 0) {
-            return produce(
-              previousResult,
-              mergeComment({
-                comment,
-                initialParentId,
-                activeTag: options.activeTag,
-              }),
-            )
-          } else {
-            return produce(
-              previousResult,
-              bumpCounts({ comment, initialParentId }),
-            )
-          }
-        } else {
-          return previousResult
-        }
-      },
-    })
-  }, [loadedDiscussionId, initialParentId])
+    if (seenCommentIds.current?.discussionId !== loadedDiscussionId) {
+      // First response: everything in it is already part of the loaded
+      // discussion (and its counts), so only remember the IDs.
+      seenCommentIds.current = {
+        discussionId: loadedDiscussionId,
+        ids: new Set(nodes.map((node) => node.id)),
+      }
+      return
+    }
+    const { ids } = seenCommentIds.current
+    // nodes are newest first, apply oldest first
+    const newComments = nodes.filter((node) => !ids.has(node.id)).reverse()
+    for (const comment of newComments) {
+      ids.add(comment.id)
+      updateQuery((previousResult) =>
+        applyNewComment(previousResult, comment, {
+          initialParentId,
+          activeTag: options.activeTag,
+        }),
+      )
+    }
+  }, [newCommentsData, loadedDiscussionId])
 
   return {
     discussion: discussion || previousData?.discussion,

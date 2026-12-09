@@ -273,17 +273,16 @@ const unsubscribeFromUserMutation = gql`
   ${subInfo}
 `
 
-export const notificationSubscription = gql`
-  subscription {
-    notification {
-      ...notificationInfo
-    }
-  }
-  ${notificationInfo}
-`
+// Unread notifications are polled (only while the tab is visible); the
+// icon additionally refetches when the tab becomes visible again.
+const NOTIFICATIONS_POLL_INTERVAL_MS = 60_000
 
 export const withNotificationCount = graphql(notificationCountQuery, {
   name: 'countData',
+  options: {
+    pollInterval: NOTIFICATIONS_POLL_INTERVAL_MS,
+    skipPollAttempt: () => typeof document !== 'undefined' && document.hidden,
+  },
 })
 
 const alreadyMarkedAsReadIds = []
