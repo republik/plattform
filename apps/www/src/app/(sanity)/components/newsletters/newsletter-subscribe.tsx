@@ -74,9 +74,14 @@ function NewsletterSubscribeForm({
 
   if (confirmEmail) {
     return (
-      <p className={css({ textStyle: 'airy' })}>
-        {t('Auth/NewsletterSignUp/success')}
-      </p>
+      <>
+        <p className={css({ textStyle: 'airy', mb: '4' })}>
+          {t('Auth/NewsletterSignUp/thanks')}
+        </p>
+        <p className={css({ textStyle: 'airy' })}>
+          {t('Auth/NewsletterSignUp/confirm')}
+        </p>
+      </>
     )
   }
 

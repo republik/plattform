@@ -1,3 +1,4 @@
+import { NewsletterArticleBlock } from '@/app/(sanity)/components/newsletters/newsletter-article-block'
 import { AudioEmbed } from '@/app/(sanity)/components/portable-text/audio-embed'
 import { BlockQuote } from '@/app/(sanity)/components/portable-text/block-quote'
 import { Heading } from '@/app/(sanity)/components/portable-text/blocks'
@@ -33,6 +34,7 @@ import { Variable } from '@/app/(sanity)/components/portable-text/variable'
 import { WebOnly } from '@/app/(sanity)/components/portable-text/web-only'
 import type { ArticlePortableTextContentFragmentType } from '@/app/(sanity)/groq/portable-text-content-fragment'
 import { PortableText, type PortableTextReactComponents } from 'next-sanity'
+import { Suspense } from 'react'
 
 const articleComponents: Partial<PortableTextReactComponents> = {
   unknownType: UnknownType,
@@ -52,7 +54,16 @@ const articleComponents: Partial<PortableTextReactComponents> = {
     embedComment: ({ value }) => <EmbedComment value={value} />,
     embedTwitter: ({ value }) => <EmbedTwitter value={value} />,
     audio: ({ value }) => <AudioEmbed value={value} />,
-    seriesNav: SeriesNav,
+    seriesNav: ({ value }) => (
+      <Suspense>
+        <SeriesNav value={value} />
+      </Suspense>
+    ),
+    newsletterSignupBlock: ({ value }) => (
+      <Suspense>
+        <NewsletterArticleBlock value={value} />
+      </Suspense>
+    ),
     // This is the web, we never render emailOnly/voiceTag/conditionals/author blocks :)
     emailOnly: () => null,
     voiceTag: () => null,

@@ -27,6 +27,9 @@ function NewsletterArticleCard({
           height: '100%',
           width: '100%',
           flexDirection: 'column',
+          md: {
+            flexDirection: 'row',
+          },
         })}
       >
         {newsletter.image?.asset ? (
@@ -34,35 +37,31 @@ function NewsletterArticleCard({
             className={css({
               flex: '0 0 1',
               alignSelf: 'flex-start',
-              pt: 1,
               width: 64,
+              md: {
+                width: 104,
+                mx: '4',
+              },
             })}
-            src={urlFor(newsletter.image).width(192).height(192).url()}
+            src={urlFor(newsletter.image).width(192).url()}
             alt=''
           />
         ) : null}
-        <div>
+        <div className={css({ md: { mr: '136px' } })}>
           <h3
             className={css({
               textStyle: 'subtitleBold',
               lineHeight: 1.2,
             })}
           >
-            {newsletter.title}{' '}
-            <span
-              className={css({
-                fontWeight: 500,
-              })}
-            >
-              {t('newsletters/postbox')}
-            </span>
+            {newsletter.title} {t('newsletters/postbox')}
           </h3>
           <p className={css({ textStyle: 'airy', my: 1 })}>
             {newsletter.description}
           </p>
-          <p className={css({ color: 'textSoft' })}>{newsletter.frequency}</p>
-        </div>
-        <div>
+          <p className={css({ color: 'textSoft', mb: '4' })}>
+            {newsletter.frequency}
+          </p>
           <NewsletterSubscribeButton newsletter={newsletter} />
         </div>
       </div>
