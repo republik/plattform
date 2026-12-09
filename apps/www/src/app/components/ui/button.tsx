@@ -27,9 +27,16 @@ export const Button = ({
       return children
     }
     return (
-      <div className={css({ display: 'flex', flexDirection: 'row' })}>
+      <div
+        className={css({
+          display: 'flex',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: '2',
+        })}
+      >
         {children}
-        <Spinner size={size} />
+        <Spinner size={size == 'small' ? 'small' : 'default'} />
       </div>
     )
   }, [children, loading])
