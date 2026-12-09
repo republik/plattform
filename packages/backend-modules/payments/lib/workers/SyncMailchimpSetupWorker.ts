@@ -29,10 +29,10 @@ export class SyncMailchimpSetupWorker extends BaseWorker<Args> {
     const mailService = new MailNotificationService(this.context.pgdb)
     const subscriptionService = new SubscriptionService(this.context.pgdb)
 
-    const wh =
-      await webhookService.getEvent<Stripe.CheckoutSessionCompletedEvent>(
-        job.data.eventSourceId,
-      )
+    const wh = await webhookService.getEvent<
+      | Stripe.CheckoutSessionCompletedEvent
+      | Stripe.CustomerSubscriptionCreatedEvent
+    >(job.data.eventSourceId)
 
     if (!wh) {
       this.logger.error(
@@ -42,18 +42,19 @@ export class SyncMailchimpSetupWorker extends BaseWorker<Args> {
       return await this.pgBoss.fail(this.queue, job.id)
     }
 
-    if (wh.payload.type !== 'checkout.session.completed') {
+    // checkout.session.completed: regular checkout
+    // customer.subscription.created: upgrades and gift redemptions
+    const subscriptionExternalId = getSubscriptionExternalId(wh.payload)
+    if (!subscriptionExternalId) {
       this.logger.error(
-        { queue: this.queue, jobiId: job.id },
-        'Webhook is not of type checkout.session.completed',
+        { queue: this.queue, jobiId: job.id, type: wh.payload.type },
+        'Webhook has no subscription',
       )
       return await this.pgBoss.fail(this.queue, job.id)
     }
 
-    const event = wh.payload
-
     const subscription = await subscriptionService.getSubscription({
-      externalId: event.data.object.subscription as string,
+      externalId: subscriptionExternalId,
     })
 
     if (!subscription) {
@@ -66,9 +67,24 @@ export class SyncMailchimpSetupWorker extends BaseWorker<Args> {
 
     await mailService.syncMailchimpSetupSubscription({
       userId: job.data.userId,
-      subscriptionExternalId: event.data.object.subscription as string,
+      subscriptionExternalId,
     })
 
     this.logger.debug({ queue: this.queue, jobiId: job.id }, 'done')
+  }
+}
+
+function getSubscriptionExternalId(
+  event:
+    | Stripe.CheckoutSessionCompletedEvent
+    | Stripe.CustomerSubscriptionCreatedEvent,
+): string | null {
+  switch (event.type) {
+    case 'checkout.session.completed':
+      return (event.data.object.subscription as string | null) ?? null
+    case 'customer.subscription.created':
+      return event.data.object.id
+    default:
+      return null
   }
 }

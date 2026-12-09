@@ -1,0 +1,4 @@
+# Recipient lists for one-off mailings contain email addresses – never commit
+# (see script/sendMailsToSegment/priceChange2027Recipients.js)
+/lists/
+price-change-2027-*.txt
