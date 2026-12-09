@@ -425,6 +425,34 @@ export function getHrId(string: string): string | null {
   return hrid.toUpperCase()
 }
 
+// Swiss QR bill field limits (swissqrbill throws if exceeded). Debtor data
+// comes from user input, so it is truncated rather than rejected: a single
+// overlong name must not block payment slip generation for everyone.
+const DEBTOR_MAX_LENGTH = { name: 70, address: 70, city: 35 }
+
+function truncate(value: string, max: number): string {
+  return value.length > max ? value.slice(0, max).trim() : value
+}
+
+// Users sometimes enter the organization in the name field as well. Don't
+// prepend it again if the name already contains it.
+export function getDebtorName(address: {
+  name: string
+  organization?: string | null
+}): string {
+  const name = address.name.trim()
+  const organization = address.organization?.trim()
+
+  if (
+    !organization ||
+    name.toLowerCase().includes(organization.toLowerCase())
+  ) {
+    return name
+  }
+
+  return `${organization}, ${name}`
+}
+
 export function getSwissQrBillData(payment: PaymentResolved): types.Data {
   if (!payment.hrid) {
     throw new Error('Payment HR-ID missing')
@@ -458,12 +486,13 @@ export function getSwissQrBillData(payment: PaymentResolved): types.Data {
     },
     ...(debtorAddress && {
       debtor: {
-        name: debtorAddress.organization
-          ? `${debtorAddress.organization}, ${debtorAddress.name}`
-          : debtorAddress.name,
-        ...splitStreet(debtorAddress.line1),
+        name: truncate(getDebtorName(debtorAddress), DEBTOR_MAX_LENGTH.name),
+        ...(({ address, buildingNumber }) => ({
+          address: truncate(address, DEBTOR_MAX_LENGTH.address),
+          buildingNumber,
+        }))(splitStreet(debtorAddress.line1)),
         zip: debtorAddress.postalCode,
-        city: debtorAddress.city,
+        city: truncate(debtorAddress.city, DEBTOR_MAX_LENGTH.city),
         country: getCountryCode(debtorAddress.country),
       },
     }),
