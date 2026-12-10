@@ -1,11 +1,11 @@
 'use client'
 
-import {
-  type ContributorArticlesCursor,
-  type ContributorArticlesPage,
-  fetchContributorArticlesPage,
+import type {
+  ContributorArticlesCursor,
+  ContributorArticlesPage,
 } from '@/app/(sanity)/components/contributor/articles-feed/contributor-articles-page'
 import FeedTeaser from '@/app/(sanity)/components/teaser/feed'
+import { fetchSanityContributorArticlesPage } from '@/lib/use-sanity-data'
 import { useEffect, useRef, useState } from 'react'
 
 export function ArticlesByContributorFeedClient({
@@ -18,7 +18,7 @@ export function ArticlesByContributorFeedClient({
   useEffect(() => {
     let cancelled = false
 
-    fetchContributorArticlesPage(userId)
+    fetchSanityContributorArticlesPage(userId)
       .then((page) => {
         if (!cancelled) setFirstPage(page)
       })
@@ -56,7 +56,7 @@ function ArticlesByContributorFeedWithPages({
 
     let cancelled = false
 
-    fetchContributorArticlesPage(userId, nextCursor)
+    fetchSanityContributorArticlesPage(userId, nextCursor)
       .then((next) => {
         if (cancelled) return
         setTeasers((prev) => prev.concat(next.teasers))
