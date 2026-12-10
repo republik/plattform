@@ -1,7 +1,10 @@
 import { toAssetCdnUrl } from '@/app/(sanity)/lib/asset-url'
 import { collectionsDocumentId } from '@/app/(sanity)/components/article-actions/document-id'
 import { AudioQueueItem } from '../types/AudioQueueItem'
-import { audioCoverUrl } from './audioCoverImages'
+import {
+  AUDIO_COVER_LOCK_SCREEN_SIZE,
+  audioCoverUrl,
+} from './audioCoverImages'
 
 /**
  * Translates a queue item into the shape the native app's headless player
@@ -14,7 +17,7 @@ export function toNativeAppTrack(item: AudioQueueItem) {
   const cover = (size: number) => audioCoverUrl(document?.image, size)
   // `image` and `coverForNativeApp` were distinct fields upstream but resolve
   // to the same square crop here, so build it once.
-  const coverLarge = cover(1024)
+  const coverLarge = cover(AUDIO_COVER_LOCK_SCREEN_SIZE)
 
   return {
     // The queue slot's own id, not the document's: the app sends this back

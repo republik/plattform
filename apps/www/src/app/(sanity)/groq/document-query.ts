@@ -2,6 +2,7 @@ import { AUDIO_ITEM_FRAGMENT } from '@/app/(sanity)/groq/audio-queue-items-query
 import { BYLINE_FRAGMENT } from '@/app/(sanity)/groq/byline-fragment'
 import { CTA_BLOCK_FRAGMENT } from '@/app/(sanity)/groq/cta-block-fragment'
 import { MENU_BLOCK_FRAGMENT } from '@/app/(sanity)/groq/menu-block-fragment'
+import { NEWSLETTER_FRAGMENT } from '@/app/(sanity)/groq/newsletter-fragment'
 import { PORTABLE_TEXT_CONTENT_FRAGMENT } from '@/app/(sanity)/groq/portable-text-content-fragment'
 import {
   TEASER_LARGE_FRAGMENT,
@@ -91,11 +92,7 @@ const DOCUMENT_FIELDS = /* groq */ `{
       readingAccess,
       ${BYLINE_FRAGMENT},
       newsletter->{
-        title,
-        description,
-        frequency,
-        image,
-        name,
+        ${NEWSLETTER_FRAGMENT}
       },
       podcast->{
         _id

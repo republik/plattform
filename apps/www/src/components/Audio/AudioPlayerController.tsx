@@ -30,7 +30,10 @@ import {
   collectionsDocumentId,
 } from '@/app/(sanity)/components/article-actions/document-id'
 import { AudioQueueItemContent } from '@/app/(sanity)/groq/audio-queue-items-query'
-import { audioCoverUrl } from './helpers/audioCoverImages'
+import {
+  AUDIO_COVER_LOCK_SCREEN_SIZE,
+  audioCoverUrl,
+} from './helpers/audioCoverImages'
 import { toNativeAppTrack } from './helpers/nativeAppTrack'
 import { AudioQueueItem } from './types/AudioQueueItem'
 import {
@@ -291,7 +294,10 @@ const AudioPlayerController = ({ children }: AudioPlayerContainerProps) => {
         autoPlay,
         initialTime,
         playbackRate,
-        coverImage: audioCoverUrl(item.document?.image, 1024),
+        coverImage: audioCoverUrl(
+          item.document?.image,
+          AUDIO_COVER_LOCK_SCREEN_SIZE,
+        ),
       })
     },
     [playbackRate],
