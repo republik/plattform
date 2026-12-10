@@ -9,9 +9,10 @@ export const buttonRecipe = defineRecipe({
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: '5px',
-    fontSize: 'md',
+    fontSize: 's',
     lineHeight: '1',
     fontWeight: 'medium',
+    fontFamily: 'gtAmericaStandard',
     whiteSpace: 'nowrap',
     transitionProperty:
       'color, background-color, border-color, text-decoration-color, fill, stroke',

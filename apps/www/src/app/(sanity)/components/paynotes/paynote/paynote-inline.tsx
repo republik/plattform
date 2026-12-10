@@ -3,7 +3,7 @@
 import { Offers } from '@/app/(sanity)/components/paynotes/paynote/paynote-offers'
 import { EventTrackingContext } from '@/app/lib/analytics/event-tracking'
 import { useMe } from '@/lib/context/MeContext'
-import { css, cx } from '@republik/theme/css'
+import { css } from '@republik/theme/css'
 import { StructuredText } from 'react-datocms/structured-text'
 import { getMeteringData } from '../article-metering'
 import { usePaynotes } from '../paynotes-context'
@@ -23,12 +23,7 @@ function PaynoteInline() {
     return null
   }
 
-  const paynote = paynotes.paynote
-  const showCmsPaynote = !!paynote
-  const title = paynote?.title
-  const accentBackground = css({
-    backgroundColor: 'background.marketingAccent',
-  })
+  const { paynote } = paynotes
 
   return (
     <EventTrackingContext category='PaynoteInline'>
@@ -38,6 +33,11 @@ function PaynoteInline() {
           background: 'background.marketing',
           color: 'text',
           padding: '8',
+          mb: '-8',
+          gridColumn: 'full',
+          md: {
+            gridColumn: 'content',
+          },
           _print: {
             display: 'none',
           },
@@ -55,7 +55,7 @@ function PaynoteInline() {
             gap: '4',
           })}
         >
-          {showCmsPaynote && <PaynoteAuthor author={paynote.author} />}
+          <PaynoteAuthor author={paynote.author} />
 
           <h2
             className={css({
@@ -63,40 +63,25 @@ function PaynoteInline() {
               lineHeight: 1.4,
             })}
           >
-            <span
-              className={cx(
-                accentBackground,
-                css({
-                  boxDecorationBreak: 'clone',
-                  px: '1',
-                  ml: '-0.5',
-                  position: 'relative',
-                }),
-              )}
-            >
-              {title}
-            </span>
+            {paynote?.title}
           </h2>
 
-          {showCmsPaynote ? (
-            <div
-              className={css({
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '4',
-                pb: '4',
-                fontSize: 18,
-              })}
-            >
-              <StructuredText data={paynote?.message.value}></StructuredText>
-            </div>
-          ) : null}
+          <div
+            className={css({
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4',
+              pb: '4',
+              fontSize: 18,
+            })}
+          >
+            <StructuredText data={paynote?.message.value}></StructuredText>
+          </div>
 
           <Offers
             additionalShopParams={{
-              // NOTE: pre-existing copy-paste value, kept for analytics continuity
               rep_ui_component: 'paynote-overlay',
-              rep_paynote_title: title,
+              rep_paynote_title: paynote.title,
               rep_trial_status: trialStatus,
               ...getMeteringData('rep_'),
             }}
