@@ -129,7 +129,7 @@ export function Offers({
                   fontSize: 's',
                 })}
               >
-                12&thinsp;% günstiger als ein Monats-Abo
+                19&thinsp;% günstiger als ein Monats-Abo
               </span>
             </span>
           </OfferOptionRadio>
