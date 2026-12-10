@@ -1,8 +1,4 @@
-import {
-  ARTICLES_BY_AUTHOR_PAGE_SIZE,
-  ARTICLES_BY_AUTHOR_QUERY,
-} from '@/app/(sanity)/groq/articles-by-author-query'
-import { client } from '@/app/(sanity)/lib/client'
+import { ARTICLES_BY_AUTHOR_PAGE_SIZE } from '@/app/(sanity)/groq/articles-by-author-query'
 import type { ARTICLES_BY_AUTHOR_QUERY_RESULT } from '@/sanity.types'
 import { stegaClean } from 'next-sanity'
 
@@ -36,8 +32,8 @@ export function contributorArticlesParams(
  * Turns a raw query result into a page: drops the probe document, reports
  * whether it was there, and hands back the cursor to resume from.
  *
- * Shared by the server component and the browser so the two cannot disagree
- * about what a page is.
+ * Used by the `/api/sanity/contributor-articles` route; the browser only
+ * consumes the resulting page via `fetchSanityContributorArticlesPage`.
  */
 export function toContributorArticlesPage(
   data: ARTICLES_BY_AUTHOR_QUERY_RESULT,
@@ -59,23 +55,4 @@ export function toContributorArticlesPage(
       ? { publishDate: stegaClean(last.publishDate), id: last._id }
       : undefined,
   }
-}
-
-/**
- * Reads a page straight from Sanity's CDN. The dataset is public, so the
- * browser can query it without a token and no API route has to stand in the
- * middle — which is what lets the pages-router profile use this feed at all.
- *
- * Server components should use `sanityClientFetch` instead.
- */
-export async function fetchContributorArticlesPage(
-  userId: string,
-  cursor?: ContributorArticlesCursor,
-): Promise<ContributorArticlesPage> {
-  const data = await client.fetch(
-    ARTICLES_BY_AUTHOR_QUERY,
-    contributorArticlesParams(userId, cursor),
-  )
-
-  return toContributorArticlesPage(data)
 }

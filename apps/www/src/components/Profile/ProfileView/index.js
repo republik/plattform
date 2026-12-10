@@ -2,7 +2,7 @@ import {
   EventObjectType,
   SubscriptionObjectType,
 } from '#graphql/republik-api/__generated__/gql/graphql'
-import { useContributorArticleCount } from '@/app/(sanity)/components/contributor/use-contributor-article-count'
+import { useSanityContributorArticleCount } from '@/lib/use-sanity-data'
 import { FollowButton } from '@/app/(sanity)/components/follow/follow-button'
 import FollowContributorDropdown from '@/app/(sanity)/components/follow/follow-contributor-dropdown'
 import { checkRoles } from '@/lib/apollo/withMe'
@@ -140,7 +140,7 @@ const ProfileView = ({ data: { user }, fetchMore }) => {
   // Articles come from Sanity now, so the count for the tab label is asked
   // for on its own — the feed below fetches its own pages.
   const { count: articleCount, loading: articlesLoading } =
-    useContributorArticleCount(user.id, { enabled: !!me })
+    useSanityContributorArticleCount(user.id, { enabled: !!me })
 
   const { t } = useTranslation()
   const [colorScheme] = useColorContext()
