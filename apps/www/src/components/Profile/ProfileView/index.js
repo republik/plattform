@@ -140,7 +140,7 @@ const ProfileView = ({ data: { user }, fetchMore }) => {
   // Articles come from Sanity now, so the count for the tab label is asked
   // for on its own — the feed below fetches its own pages.
   const { count: articleCount, loading: articlesLoading } =
-    useSanityContributorArticleCount(user.id, { enabled: !!me })
+    useSanityContributorArticleCount(user.id)
 
   const { t } = useTranslation()
   const [colorScheme] = useColorContext()
