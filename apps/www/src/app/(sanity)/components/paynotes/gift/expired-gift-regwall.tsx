@@ -24,15 +24,12 @@ function GiftExpiredHeader() {
       })}
     >
       <Login />
-      <div
-        className={css({ display: 'flex', justifyContent: 'center', py: '6' })}
-      >
-        <img
-          width={82}
-          height='auto'
-          src={`${CDN_FRONTEND_BASE_URL}/static/regwall/gift.svg`}
-        />
-      </div>
+      <img
+        width={141}
+        height='auto'
+        className={css({ mx: 'auto' })}
+        src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam_shut_once.gif`}
+      />
       <h2>{t('paynotes/gift/expired/title')}</h2>
       <div className={css({ textStyle: 'airy' })}>
         <p
@@ -50,20 +47,21 @@ function ExpiredGiftDialog() {
     <Dialog.Root open={true}>
       <Dialog.Portal>
         <Dialog.Overlay
+          data-theme='light'
           className={css({
-            backgroundColor: "overlay",
-            position: "fixed",
-            color: "text",
+            backgroundColor: 'overlay',
+            position: 'fixed',
+            color: 'text',
             inset: 0,
-            display: "grid",
-            placeItems: "end stretch",
-            overflowY: "auto",
+            display: 'grid',
+            placeItems: 'end stretch',
+            overflowY: 'auto',
             zIndex: 9999,
 
-            _stateOpen: { animation: "fadeIn" },
+            _stateOpen: { animation: 'fadeIn' },
             _stateClosed: {
-              animation: "fadeOut"
-            }
+              animation: 'fadeOut',
+            },
           })}
         >
           <Dialog.Content
@@ -71,37 +69,35 @@ function ExpiredGiftDialog() {
             onPointerDownOutside={(event) => event.preventDefault()}
             aria-describedby={undefined}
             className={css({
-              boxShadow: "sm",
-              mt: "15dvh",
+              boxShadow: 'sm',
+              mt: '15dvh',
               _stateOpen: {
-                animation: "fadeIn"
+                animation: 'fadeIn',
               },
               _stateClosed: {
-                animation: "fadeOut"
-              }
+                animation: 'fadeOut',
+              },
             })}
           >
-            <PaynoteSection>
-              <TrialForm
-                renderBefore={<GiftExpiredHeader />}
-              />
+            <PaynoteSection background={'colors.background'}>
+              <TrialForm renderBefore={<GiftExpiredHeader />} />
             </PaynoteSection>
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
-  );
+  )
 }
 
 export function ExpiredGiftRegwall() {
-  const { paynoteKind } = usePaynotes();
-  const pathname = usePathname();
+  const { paynoteKind } = usePaynotes()
+  const pathname = usePathname()
 
-  const showOverlay = paynoteKind === "GIFT_REGWALL";
+  const showOverlay = paynoteKind === 'GIFT_REGWALL'
 
   return showOverlay ? (
-    <EventTrackingContext category="ExpiredGiftRegwall">
+    <EventTrackingContext category='ExpiredGiftRegwall'>
       <ExpiredGiftDialog key={pathname} />
     </EventTrackingContext>
-  ) : null;
+  ) : null
 }

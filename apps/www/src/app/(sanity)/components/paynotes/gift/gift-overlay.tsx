@@ -24,6 +24,7 @@ function GiftOverlayDialog() {
     <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
       <Dialog.Portal>
         <Dialog.Overlay
+          data-theme='light'
           className={css({
             backgroundColor: 'overlayBlocking',
             position: 'fixed',
@@ -73,19 +74,18 @@ function GiftOverlayDialog() {
                 fontSize: 'l',
                 display: 'flex',
                 flexDir: 'column',
-                gap: '4',
                 textAlign: 'center',
                 alignItems: 'center',
                 justifyContent: 'center',
               })}
             >
-              <div className={css({ width: '108px', mb: '4' })}>
+              <div className={css({ width: '108px' })}>
                 <Logo />
               </div>
               <img
-                width={82}
+                width={141}
                 height='auto'
-                src={`${CDN_FRONTEND_BASE_URL}/static/regwall/gift.svg`}
+                src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam_opens_once.gif`}
               />
               <Dialog.Title asChild>
                 <h2
@@ -101,7 +101,7 @@ function GiftOverlayDialog() {
               <p
                 className={css({
                   textStyle: 'airy',
-                  py: '4',
+                  py: '6',
                   fontSize: 'base',
                 })}
               >
