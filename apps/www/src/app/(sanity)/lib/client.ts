@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { dataset, projectId, studioUrl } from '@/app/(sanity)/lib/env'
 import type { ContentSourceMapParsedPath } from '@sanity/client/stega'
 import { createClient } from 'next-sanity'

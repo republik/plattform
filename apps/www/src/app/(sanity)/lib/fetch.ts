@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { client } from '@/app/(sanity)/lib/client'
 import { sanityFetch as liveFetch } from '@/app/(sanity)/lib/live'
 import * as Sentry from '@sentry/nextjs'
