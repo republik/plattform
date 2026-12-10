@@ -331,12 +331,17 @@ describe('reorderItems', () => {
   // The queue as it stands after the writes: rows whose sequence doesn't move
   // aren't written at all, so the assertions are on the resulting state rather
   // than on the write log.
-  const finalSequences = (items, updates) => {
+  const finalSequences = (items, updates, deletes = []) => {
     const byId = Object.fromEntries(
       items.map((item) => [item.id, item.data.sequence]),
     )
     for (const { query, row } of updates) {
       byId[query.id] = row.data.sequence
+    }
+    for (const { id } of deletes) {
+      for (const deletedId of [].concat(id)) {
+        delete byId[deletedId]
+      }
     }
     return byId
   }
@@ -361,42 +366,47 @@ describe('reorderItems', () => {
 
   test('assigns a gapless, collision-free sequence', async () => {
     const items = queue()
-    const { context, updates } = makeContext(items)
+    const { context, updates, deletes } = makeContext(items)
 
     await reorderItems({ ids: ['s2', 'p1'] }, context)
 
-    const sequences = Object.values(finalSequences(items, updates)).sort()
-    expect(sequences).toEqual([1, 2, 3, 4])
+    const sequences = Object.values(
+      finalSequences(items, updates, deletes),
+    ).sort()
+    expect(sequences).toEqual([1, 2, 3])
     expect(new Set(sequences).size).toBe(sequences.length)
   })
 
-  test('unsubmitted items keep their prior relative order', async () => {
+  test('unsubmitted plain items are deleted, unsubmitted Sanity items keep their prior relative order', async () => {
     const items = queue()
-    const { context, updates } = makeContext(items)
+    const { context, updates, deletes } = makeContext(items)
 
     await reorderItems({ ids: ['p2'] }, context)
 
-    // p1 (was 1), s1 (was 2), s2 (was 4) follow the submitted p2, in that order.
-    expect(finalSequences(items, updates)).toEqual({
+    // Existing clients rely on "send a subset to prune the rest" for plain
+    // (repoId) items, so p1 is deleted. s1 (was 2) and s2 (was 4) follow the
+    // submitted p2, in that order.
+    expect(deletes).toEqual([
+      expect.objectContaining({ id: ['p1'] }),
+    ])
+    expect(finalSequences(items, updates, deletes)).toEqual({
       p2: 1,
-      p1: 2,
-      s1: 3,
-      s2: 4,
+      s1: 2,
+      s2: 3,
     })
   })
 
   test('ignores ids that are not in the queue', async () => {
     const items = queue()
-    const { context, updates } = makeContext(items)
+    const { context, updates, deletes } = makeContext(items)
 
     await reorderItems({ ids: ['nope', 'p1'] }, context)
 
     expect(updates.map(({ query }) => query.id)).not.toContain('nope')
-    expect(finalSequences(items, updates)).toEqual({
+    expect(finalSequences(items, updates, deletes)).toEqual({
       p1: 1,
       s1: 2,
-      p2: 3,
-      s2: 4,
+      s2: 3,
     })
   })
 
