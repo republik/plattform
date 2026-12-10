@@ -1,9 +1,10 @@
 import { LATEST_AUDIO_ARTICLES_QUERY } from '@/app/(sanity)/groq/audio-queue-items-query'
+import {
+  latestAudioArticlesQuerySchema,
+  parseSearchParams,
+} from '@/app/(sanity)/api/sanity/request-schemas'
 import { sanityClientFetch } from '@/app/(sanity)/lib/fetch'
 import { NextResponse } from 'next/server'
-
-const DEFAULT_LIMIT = 20
-const MAX_LIMIT = 50
 
 /**
  * Plain API route rather than a server action, for the same reason as
@@ -12,19 +13,18 @@ const MAX_LIMIT = 50
  * the RSC compilation that keeps `defineLive` out of the client bundle.
  */
 export async function GET(req: Request) {
-  const params = new URL(req.url).searchParams
+  const parsed = parseSearchParams(req, latestAudioArticlesQuerySchema)
+  if (parsed instanceof Response) {
+    return parsed
+  }
 
-  const parsedLimit = Number(params.get('limit'))
-  const limit = Number.isFinite(parsedLimit)
-    ? Math.min(Math.max(Math.trunc(parsedLimit), 1), MAX_LIMIT)
-    : DEFAULT_LIMIT
-
+  const { limit, lastPublishDate, lastId } = parsed
   const data = await sanityClientFetch(
     LATEST_AUDIO_ARTICLES_QUERY,
     {
       limit,
-      lastPublishDate: params.get('lastPublishDate'),
-      lastId: params.get('lastId'),
+      lastPublishDate: lastPublishDate ?? null,
+      lastId: lastId ?? null,
     },
     { stega: false, tag: 'latest-audio-articles-route' },
   )
