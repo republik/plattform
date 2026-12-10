@@ -24,6 +24,11 @@ const STEGA_SKIP_FIELDS: ContentSourceMapParsedPath = [
   'name',
 ]
 
+// The dataset is private: without a token, queries don't fail but silently
+// return null / [], so a missing token must fail loudly instead.
+const token = process.env.SANITY_API_READ_TOKEN
+if (!token) throw new Error('Missing SANITY_API_READ_TOKEN')
+
 /**
  * The base Sanity client.
  *
@@ -34,6 +39,10 @@ export const client = createClient({
   dataset,
   apiVersion: '2026-09-17',
   useCdn: true,
+  token,
+  // The token can read drafts: never return them unless a derived client
+  // explicitly opts in (see lib/live.ts for preview)
+  perspective: 'published',
   stega: {
     studioUrl,
     filter: (props) => {
