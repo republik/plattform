@@ -86,6 +86,12 @@
       "dependsOn": ["^build"],
       "cache": false
     },
+    "@orbiting/www-app#gql:types": {
+      "cache": false
+    },
+    "@orbiting/www-app#test": {
+      "dependsOn": ["^build", "gql:types"]
+    },
     "prepare": {
       "outputs": ["dist/**", "build/**"]
     }
