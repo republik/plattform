@@ -18,7 +18,25 @@ function makeClient() {
   })
 
   return new ApolloClient({
-    cache: new InMemoryCache(),
+    cache: new InMemoryCache({
+      typePolicies: {
+        Query: {
+          fields: {
+            // Resolve discussion(id) from an already-cached Discussion (e.g.
+            // loaded in bulk via discussionsByIds) instead of re-fetching it.
+            // Lookups by path have no id and still go to the network.
+            discussion: {
+              read(existing, { args, toReference }) {
+                if (existing) return existing
+                return args?.id
+                  ? toReference({ __typename: 'Discussion', id: args.id })
+                  : undefined
+              },
+            },
+          },
+        },
+      },
+    }),
     link:
       typeof window === 'undefined'
         ? ApolloLink.from([

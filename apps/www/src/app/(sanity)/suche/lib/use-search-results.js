@@ -4,11 +4,18 @@ import { useApolloClient } from '@apollo/client'
 import { reportError } from '@/lib/errors/reportError'
 import { runWithTypesenseClient } from './typesense-key'
 import { runSearch } from './typesense-adapter'
+import { prefetchDiscussions } from './prefetch-discussions'
 
-const fetchPage = (apolloClient, { searchQuery, filter, sort }, page) =>
-  runWithTypesenseClient(apolloClient, (client, { collections }) =>
-    runSearch(client, { searchQuery, filter, sort, page, collections }),
+const fetchPage = async (apolloClient, { searchQuery, filter, sort }, page) => {
+  const search = await runWithTypesenseClient(
+    apolloClient,
+    (client, { collections }) =>
+      runSearch(client, { searchQuery, filter, sort, page, collections }),
   )
+  // One batched request for all discussion counts instead of one per result.
+  await prefetchDiscussions(apolloClient, search.nodes)
+  return search
+}
 
 // Fetches page 1 whenever (searchQuery, filter, sort) changes, and exposes
 // fetchMore for subsequent pages. No cross-component cache or dedup --
