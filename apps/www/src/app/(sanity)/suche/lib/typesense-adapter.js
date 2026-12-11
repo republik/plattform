@@ -199,9 +199,9 @@ const buildRequest = (descriptor, { searchQuery, sort, selected, page }) => {
 
 // Kinds sharing a filter key share an aggregation: type covers
 // Document/User/Comment, audioSourceKind covers Audio on its own.
-const buildAggregations = (foundByKind) => {
+const buildAggregations = (foundByKind, kinds) => {
   const byFilterKey = new Map()
-  KINDS.forEach((descriptor) => {
+  kinds.forEach((descriptor) => {
     if (!byFilterKey.has(descriptor.filter.key)) {
       byFilterKey.set(descriptor.filter.key, [])
     }
@@ -223,19 +223,24 @@ const buildAggregations = (foundByKind) => {
 
 // Reshapes a multi_search response (one result per KINDS entry, in order)
 // into what the Search components consume. Pure, so it's separately testable.
-export const buildSearchResult = (results, { selected, page }) => {
+// `kinds` are the descriptors that were actually searched, in request order
+// (a subset of KINDS when the key can't reach every collection).
+export const buildSearchResult = (
+  results,
+  { selected, page, kinds = KINDS },
+) => {
   const foundByKind = {}
-  KINDS.forEach((descriptor, index) => {
+  kinds.forEach((descriptor, index) => {
     foundByKind[descriptor.kind] = results[index]?.found ?? 0
   })
 
-  const selectedResult = results[KINDS.indexOf(selected)]
+  const selectedResult = results[kinds.indexOf(selected)]
   const nodes = (selectedResult?.hits || []).map((hit) => selected.toEntity(hit))
   const found = selectedResult?.found ?? 0
 
   return {
     totalCount: found,
-    aggregations: buildAggregations(foundByKind),
+    aggregations: buildAggregations(foundByKind, kinds),
     // Typesense paginates by 1-based page number, and the store knows which
     // pages it holds -- so there's nothing for a cursor to carry.
     pageInfo: { hasNextPage: page * PER_PAGE < found },
@@ -246,15 +251,25 @@ export const buildSearchResult = (results, { selected, page }) => {
 /**
  * Runs one multi_search across articles/articles(hasAudio)/users/comments and
  * reshapes the response (see buildSearchResult).
+ *
+ * `collections` lists the logical collections the search key may reach.
+ * Typesense fails the whole multi_search with 401 if a single entry targets
+ * a collection outside the key, so kinds on other collections (comments, for
+ * the public key) are left out entirely; a filter pointing at one falls back
+ * to the first searched kind. Omit `collections` to search every kind.
  */
 export const runSearch = async (
   client,
-  { searchQuery, filter, sort, page = 1 },
+  { searchQuery, filter, sort, page = 1, collections },
 ) => {
-  const selected = filterToDescriptor(filter)
-  const searches = KINDS.map((descriptor) =>
+  const kinds = collections
+    ? KINDS.filter((descriptor) => collections.includes(descriptor.collectionName))
+    : KINDS
+  const requested = filterToDescriptor(filter)
+  const selected = kinds.includes(requested) ? requested : kinds[0]
+  const searches = kinds.map((descriptor) =>
     buildRequest(descriptor, { searchQuery, sort, selected, page }),
   )
   const { results } = await client.multiSearch.perform({ searches })
-  return buildSearchResult(results, { selected, page })
+  return buildSearchResult(results, { selected, page, kinds })
 }

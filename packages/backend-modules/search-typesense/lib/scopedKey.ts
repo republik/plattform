@@ -52,9 +52,18 @@ const DEFAULT_TTL_SECONDS = 5 * 60
 
 export type SearchCallerTier = 'public' | 'member' | 'admin'
 
+export type SearchCollection = 'articles' | 'users' | 'comments'
+
 export interface ScopedSearchKey {
   key: string
   expiresAt: Date
+  /**
+   * Logical collections (no alias prefix) the parent key may search. Clients
+   * must only include these in a multi_search: Typesense rejects the WHOLE
+   * request with 401 if any single search targets a collection the key
+   * doesn't cover. Keep in sync with script/create-search-keys.ts.
+   */
+  collections: SearchCollection[]
 }
 
 /**
@@ -71,6 +80,12 @@ const PARENT_KEY_ENV_BY_TIER: Record<SearchCallerTier, string> = {
   public: 'TYPESENSE_SEARCH_KEY_PUBLIC',
   member: 'TYPESENSE_SEARCH_KEY',
   admin: 'TYPESENSE_SEARCH_KEY',
+}
+
+const COLLECTIONS_BY_TIER: Record<SearchCallerTier, SearchCollection[]> = {
+  public: ['articles', 'users'],
+  member: ['articles', 'users', 'comments'],
+  admin: ['articles', 'users', 'comments'],
 }
 
 const getParentKey = (tier: SearchCallerTier): string => {
@@ -106,5 +121,5 @@ export const generateScopedSearchKey = (
     expires_at: expiresAtUnix,
   })
 
-  return { key, expiresAt }
+  return { key, expiresAt, collections: [...COLLECTIONS_BY_TIER[tier]] }
 }

@@ -1,0 +1,12 @@
+# Batch counterpart of DiscussionById -- keep the selection identical so the
+# results land in the same cache entries (see Query.discussion in provider.tsx).
+query DiscussionsByIds($ids: [ID!]!) {
+  discussionsByIds(ids: $ids) {
+    id
+    path
+    closed
+    comments(first: 0) {
+      totalCount
+    }
+  }
+}

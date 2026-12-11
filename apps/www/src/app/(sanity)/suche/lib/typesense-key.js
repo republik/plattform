@@ -27,17 +27,19 @@ const fetchScopedKey = async (apolloClient) => {
     query: SearchApiKeyDocument,
     fetchPolicy: 'network-only',
   })
-  return data.searchApiKey.key
+  const { key, collections } = data.searchApiKey
+  return { client: buildClient(key), collections }
 }
 
 /**
  * Lazily fetches a scoped Typesense search key via GraphQL and builds a
- * client from it. Cached across calls so concurrent/repeat search requests
+ * client from it, together with the collections that key may search (public
+ * keys exclude comments). Cached across calls so concurrent/repeat search requests
  * share one key/client instead of re-minting a key per request.
  */
 const getTypesenseClient = (apolloClient) => {
   if (!clientPromise) {
-    clientPromise = fetchScopedKey(apolloClient).then(buildClient)
+    clientPromise = fetchScopedKey(apolloClient)
   }
   return clientPromise
 }
@@ -58,15 +60,15 @@ const isAuthError = (error) =>
  * retrying once if the current one has expired.
  */
 export const runWithTypesenseClient = async (apolloClient, run) => {
-  const client = await getTypesenseClient(apolloClient)
+  const { client, collections } = await getTypesenseClient(apolloClient)
   try {
-    return await run(client)
+    return await run(client, { collections })
   } catch (error) {
     if (!isAuthError(error)) {
       throw error
     }
     resetTypesenseClient()
-    const freshClient = await getTypesenseClient(apolloClient)
-    return run(freshClient)
+    const fresh = await getTypesenseClient(apolloClient)
+    return run(fresh.client, { collections: fresh.collections })
   }
 }
