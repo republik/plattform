@@ -1,7 +1,7 @@
 const hotness = require('./hotness')
 const { Roles } = require('@orbiting/backend-modules-auth')
 
-module.exports = async (commentId, vote, pgdb, user, t, pubsub, loaders) => {
+module.exports = async (commentId, vote, pgdb, user, t, loaders) => {
   if (![-1, 0, 1].includes(vote)) {
     console.error('vote out of range', { commentId, vote })
     throw new Error(t('api/unexpected'))
@@ -104,15 +104,6 @@ module.exports = async (commentId, vote, pgdb, user, t, pubsub, loaders) => {
 
     await transaction.transactionCommit()
     loaders.Comment.byId.clear(commentId)
-
-    if (newComment) {
-      await pubsub.publish('comment', {
-        comment: {
-          mutation: 'UPDATED',
-          node: newComment,
-        },
-      })
-    }
 
     return newComment || comment
   } catch (e) {

@@ -70,6 +70,8 @@ module.exports = async (_, args, context, info) => {
         ${queryWhere}
     `,
       {
+        discussionIds,
+        toDepth,
         featuredTarget,
       },
     ),

@@ -3,7 +3,6 @@ module.exports = `
 schema {
   query: queries
   mutation: mutations
-  subscription: subscriptions
 }
 
 type queries {
@@ -111,9 +110,4 @@ type mutations {
   unsuspendUser(id: ID!): User!
 }
 
-type subscriptions {
-  # all in one subscription:
-  # create, update, unpublish, vote
-  comment(discussionId: ID!): CommentUpdate!
-}
 `

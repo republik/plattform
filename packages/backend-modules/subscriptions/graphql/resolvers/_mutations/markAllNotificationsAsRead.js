@@ -2,7 +2,7 @@ const { ensureSignedIn } = require('@orbiting/backend-modules-auth')
 const Promise = require('bluebird')
 
 module.exports = async (_, args, context) => {
-  const { pgdb, user: me, pubsub, req, loaders } = context
+  const { pgdb, user: me, req, loaders } = context
 
   ensureSignedIn(req)
 
@@ -22,14 +22,6 @@ module.exports = async (_, args, context) => {
     },
   )
   loaders.Notification.byKeyObj().clearAll()
-
-  await Promise.all(
-    updatedNotifications.map((n) =>
-      pubsub.publish('notification', {
-        notification: n,
-      }),
-    ),
-  )
 
   return updatedNotifications
 }

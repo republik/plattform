@@ -1,5 +1,5 @@
 import { createApolloClientUtilities } from '@republik/nextjs-apollo-client'
-import { API_URL, API_WS_URL, isClient } from '../constants'
+import { API_URL, isClient } from '../constants'
 import {
   inNativeAppBrowser,
   inNativeAppBrowserLegacy,
@@ -10,7 +10,6 @@ export const { initializeApollo, withApollo } = createApolloClientUtilities({
   name: '@orbiting/www-app',
   version: process.env.DEPLOYMENT_ID,
   apiUrl: isClient ? '/graphql' : API_URL,
-  wsUrl: API_WS_URL,
   headers: isClient
     ? {}
     : {

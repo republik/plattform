@@ -14,7 +14,7 @@ const Promise = require('bluebird')
 const { submitComment: notify } = require('../../../lib/Notifications')
 
 module.exports = async (_, args, context) => {
-  const { pgdb, loaders, user: me, t, pubsub } = context
+  const { pgdb, loaders, user: me, t } = context
 
   const { id, discussionId, parentId, content, discussionPreferences, tags } =
     args
@@ -130,12 +130,6 @@ module.exports = async (_, args, context) => {
   if (newComment) {
     await Promise.all([
       notify(newComment, discussion, context),
-      pubsub.publish('comment', {
-        comment: {
-          mutation: 'CREATED',
-          node: newComment,
-        },
-      }),
       slack.publishComment(newComment, discussion, context),
     ]).catch((e) => {
       console.error(e)

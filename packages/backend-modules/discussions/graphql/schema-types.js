@@ -241,17 +241,6 @@ enum CommentFeaturedTarget {
 ${getFeaturedTargets().join('\n')}
 }
 
-enum MutationType {
-  CREATED
-  UPDATED
-  DELETED
-}
-
-type CommentUpdate {
-  mutation: MutationType!
-  node: Comment!
-}
-
 extend type Meta {
   # show debate-icon if this is set or template is 'discussion'
   # href src: linkedDiscussion.document.meta.path ||

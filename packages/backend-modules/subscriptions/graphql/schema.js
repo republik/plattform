@@ -3,7 +3,6 @@ module.exports = `
 schema {
   query: queries
   mutation: mutations
-  subscription: subscriptions
 }
 
 type queries {
@@ -50,10 +49,5 @@ type mutations {
     type: String
     tag: String
   ): Boolean!
-}
-
-type subscriptions {
-  webNotification: WebNotification!
-  notification: Notification!
 }
 `
