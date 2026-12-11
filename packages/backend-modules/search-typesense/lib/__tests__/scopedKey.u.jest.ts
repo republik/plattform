@@ -72,6 +72,19 @@ describe('generateScopedSearchKey', () => {
     expect(lastParams().expires_at).toBe(Math.floor(expiresAt.getTime() / 1000))
   })
 
+  it('reports the collections each tier may search', () => {
+    expect(generateScopedSearchKey('public').collections).toEqual([
+      'articles',
+      'users',
+    ])
+    expect(generateScopedSearchKey('member').collections).toEqual([
+      'articles',
+      'users',
+      'comments',
+    ])
+    expect(generateScopedSearchKey('admin').collections).toContain('comments')
+  })
+
   it('names the missing env var when the parent key is unset', () => {
     delete process.env.TYPESENSE_SEARCH_KEY
 

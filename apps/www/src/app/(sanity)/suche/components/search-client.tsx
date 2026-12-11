@@ -17,7 +17,7 @@ import { useSearchUrl } from './use-search-url'
 import { ZeroResults } from './zero-results'
 
 const hasResults = (aggregations, filter) =>
-  !!findAggregation(aggregations, filter).count
+  !!findAggregation(aggregations, filter)?.count
 
 const findFilterWithResults = (aggregations) =>
   SUPPORTED_FILTERS.find((filter) => hasResults(aggregations, filter)) ||

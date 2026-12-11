@@ -6,8 +6,8 @@ import { runWithTypesenseClient } from './typesense-key'
 import { runSearch } from './typesense-adapter'
 
 const fetchPage = (apolloClient, { searchQuery, filter, sort }, page) =>
-  runWithTypesenseClient(apolloClient, (client) =>
-    runSearch(client, { searchQuery, filter, sort, page }),
+  runWithTypesenseClient(apolloClient, (client, { collections }) =>
+    runSearch(client, { searchQuery, filter, sort, page, collections }),
   )
 
 // Fetches page 1 whenever (searchQuery, filter, sort) changes, and exposes
