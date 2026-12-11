@@ -1,7 +1,6 @@
-const mediaProgressByIds = require('../../../graphql/resolvers/_queries/mediaProgressByIds')
-const Collection = require('../../../lib/Collection')
-const ProgressOptOut = require('../../../lib/ProgressOptOut')
-
+// Mocks must be registered before the requires: .js test files are not run
+// through babel-jest (jest.config.js only transforms TS), so jest.mock calls
+// are not hoisted automatically.
 jest.mock('../../../lib/Collection', () => ({
   byNameForUser: jest.fn(),
   findMediaItemsByIds: jest.fn(),
@@ -10,6 +9,10 @@ jest.mock('../../../lib/ProgressOptOut', () => ({
   COLLECTION_NAME: 'progress',
   status: jest.fn(),
 }))
+
+const mediaProgressByIds = require('../../../graphql/resolvers/_queries/mediaProgressByIds')
+const Collection = require('../../../lib/Collection')
+const ProgressOptOut = require('../../../lib/ProgressOptOut')
 
 const context = (user = { id: 'user-1' }) => ({ user, t: (k) => k })
 
