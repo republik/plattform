@@ -1,4 +1,7 @@
-import { DiscussionsByIdsDocument } from '#graphql/republik-api/__generated__/gql/graphql'
+import {
+  DiscussionByIdDocument,
+  DiscussionsByIdsDocument,
+} from '#graphql/republik-api/__generated__/gql/graphql'
 
 import { reportError } from '@/lib/errors/reportError'
 
@@ -7,6 +10,9 @@ import { reportError } from '@/lib/errors/reportError'
  * into the Apollo cache. Each result's DiscussionAction then resolves its
  * DiscussionById query from the cache (see the Query.discussion read policy in
  * app/lib/apollo/provider.tsx) instead of firing one request per result.
+ *
+ * Ids the API returns no discussion for are cached as null, so the result
+ * doesn't ask for them again on its own.
  *
  * Must be awaited before the results render: child effects run before parent
  * effects, so a prefetch started after render would lose the race against the
@@ -27,10 +33,22 @@ export const prefetchDiscussions = async (apolloClient, nodes) => {
   }
 
   try {
-    await apolloClient.query({
+    const { data } = await apolloClient.query({
       query: DiscussionsByIdsDocument,
       variables: { ids },
     })
+    const found = new Set(
+      (data?.discussionsByIds ?? []).filter(Boolean).map((d) => d.id),
+    )
+    ids
+      .filter((id) => !found.has(id))
+      .forEach((id) => {
+        apolloClient.writeQuery({
+          query: DiscussionByIdDocument,
+          variables: { id },
+          data: { discussion: null },
+        })
+      })
   } catch (error) {
     reportError('search/prefetchDiscussions', error)
   }

@@ -1,18 +1,22 @@
 import { prefetchDiscussions } from './prefetch-discussions'
 
-// The generated gql module is gitignored and the #graphql alias isn't wired
-// into jest, so mock it virtually.
+// The generated gql module is gitignored (absent until codegen ran), so mock
+// it virtually by the path the #graphql alias resolves to.
 jest.mock(
-  '#graphql/republik-api/__generated__/gql/graphql',
-  () => ({ DiscussionsByIdsDocument: 'DiscussionsByIds' }),
+  '../../../../../graphql/republik-api/__generated__/gql/graphql',
+  () => ({
+    DiscussionsByIdsDocument: 'DiscussionsByIds',
+    DiscussionByIdDocument: 'DiscussionById',
+  }),
   { virtual: true },
 )
 jest.mock('@/lib/errors/reportError', () => ({ reportError: jest.fn() }), {
   virtual: true,
 })
 
-const makeClient = (impl = () => Promise.resolve({})) => ({
+const makeClient = (impl = () => Promise.resolve({ data: {} })) => ({
   query: jest.fn(impl),
+  writeQuery: jest.fn(),
 })
 
 describe('prefetchDiscussions', () => {
@@ -49,5 +53,25 @@ describe('prefetchDiscussions', () => {
     await expect(
       prefetchDiscussions(client, [{ kind: 'Document', discussionId: 'd1' }]),
     ).resolves.toBeUndefined()
+  })
+
+  it('caches ids the API returned no discussion for as null', async () => {
+    const client = makeClient(() =>
+      Promise.resolve({
+        data: { discussionsByIds: [{ id: 'd1' }, null] },
+      }),
+    )
+
+    await prefetchDiscussions(client, [
+      { kind: 'Document', discussionId: 'd1' },
+      { kind: 'Document', discussionId: 'd2' },
+    ])
+
+    expect(client.writeQuery).toHaveBeenCalledTimes(1)
+    expect(client.writeQuery.mock.calls[0][0]).toEqual({
+      query: 'DiscussionById',
+      variables: { id: 'd2' },
+      data: { discussion: null },
+    })
   })
 })

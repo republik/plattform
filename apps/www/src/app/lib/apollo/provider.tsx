@@ -27,7 +27,8 @@ function makeClient() {
             // Lookups by path have no id and still go to the network.
             discussion: {
               read(existing, { args, toReference }) {
-                if (existing) return existing
+                // null is a cached "no such discussion" -- don't re-fetch it
+                if (existing !== undefined) return existing
                 return args?.id
                   ? toReference({ __typename: 'Discussion', id: args.id })
                   : undefined
