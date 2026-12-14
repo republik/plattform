@@ -13,6 +13,7 @@ import { useMutation } from '@apollo/client'
 import copyToClipboard from 'clipboard-copy'
 import { Gift, Link } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useInNativeApp } from '@/lib/withInNativeApp'
 import {
   ACTION_ICON_SIZE,
   actionLabelStyle,
@@ -27,8 +28,13 @@ function toGiftUrl(path: string, token: string | null | undefined) {
   if (!token) {
     return null
   }
+  const { inNativeApp } = useInNativeApp()
   const url = new URL(path, PUBLIC_BASE_URL)
   url.searchParams.set('gift', token)
+  url.searchParams.set('utm_medium', 'giftlink')
+  url.searchParams.set('utm_source', inNativeApp ? 'republik-app' : 'republik-web')
+  url.searchParams.set('utm_campaign', 'giftlinks')
+  url.searchParams.set('utm_content', path)
   return url.toString()
 }
 
@@ -119,7 +125,7 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
           if (!url) {
             return
           }
-          trackEvent({ action: 'giftNative', name: url })
+          trackEvent({ action: 'gift-article', platform: 'app', name: url })
           postMessage({
             type: 'share',
             payload: {
