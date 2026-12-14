@@ -1,0 +1,11 @@
+{
+  "name": "@orbiting/backend-modules-analytics",
+  "version": "0.0.1",
+  "description": "analytics related package (database schema and migrations)",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/republik/plattform.git"
+  },
+  "license": "AGPL-3.0"
+}
