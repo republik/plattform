@@ -2,8 +2,8 @@
 
 import FollowCollectionContainer from '@/app/(sanity)/components/follow/follow-collection-container'
 import {
-  NewsletterSubscribeButton,
   type NewsletterSignupPlacement,
+  NewsletterSubscribeButton,
 } from '@/app/(sanity)/components/newsletters/newsletter-subscribe'
 import type { ArticleNewsletter } from '@/app/(sanity)/lib/types'
 import { urlFor } from '@/app/(sanity)/lib/urlFor'
@@ -22,7 +22,6 @@ function NewsletterArticleCard({
   const { t } = useTranslation()
   const trackEvent = useTrackEvent()
 
-  // Fires when the card is rendered, not when it scrolls into view.
   useEffect(() => {
     trackEvent({
       action: 'Newsletter Signup is showing',
