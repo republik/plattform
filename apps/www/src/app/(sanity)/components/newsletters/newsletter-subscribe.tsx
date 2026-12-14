@@ -20,7 +20,7 @@ import { useState } from 'react'
 import isEmail from 'validator/lib/isEmail'
 
 // for plausible event
-export type NewsletterSignupPlacement = 'inline' | 'article-end'
+export type NewsletterSignupPlacement = 'in-article' | 'article-end'
 
 function NewsletterSubscribeForm({
   newsletter,

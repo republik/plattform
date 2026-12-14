@@ -33,7 +33,7 @@ export async function NewsletterArticleBlock({
         borderBottomColor: 'text',
       })}
     >
-      <NewsletterArticleCard newsletter={newsletter} placement='inline' />
+      <NewsletterArticleCard newsletter={newsletter} placement='in-article' />
     </div>
   )
 }
