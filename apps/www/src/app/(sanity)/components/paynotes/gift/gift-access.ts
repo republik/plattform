@@ -1,7 +1,4 @@
-import { getUTMSessionStorage } from '@/app/lib/analytics/utm-session-storage'
-
 const GIFT_ACCESS_KEY = 'republik-gift-access'
-const UTM_STORAGE_KEY = 'republik-utm'
 
 export type GiftAccess = {
   token: string
@@ -62,19 +59,4 @@ export function getGiftAccess(documentId: string | null): GiftAccess | null {
 
 export function isGiftAccessValid(access: GiftAccess | null): boolean {
   return !!access && new Date(access.expiresAt) > new Date()
-}
-
-/**
- * Writes the gift into the UTM session storage, from where it travels with the
- * UTM parameters to the shop and into the `meta` of a trial, pledge or signup.
- */
-export function storeGiftAttribution(token: string, documentId: string): void {
-  try {
-    const params = getUTMSessionStorage()
-    params.gift_token = token
-    params.gift_document_id = documentId
-    window.sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(params))
-  } catch {
-    // Best effort; access does not depend on it.
-  }
 }
