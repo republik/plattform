@@ -4,10 +4,9 @@ import type { VerifiedGiftToken } from '@/app/api/gift-token/types'
 import { useEffect, useMemo, useState } from 'react'
 import {
   getGiftAccess,
+  type GiftAccess,
   isGiftAccessValid,
   storeGiftAccess,
-  storeGiftAttribution,
-  type GiftAccess,
 } from './gift-access'
 
 async function verifyGiftToken(
@@ -65,7 +64,6 @@ export function useGiftAccess(
           documentId: result.documentId,
           expiresAt: result.expiresAt,
         })
-        storeGiftAttribution(token, result.documentId)
         setRedemptions((n) => n + 1)
       })
       .catch(() => {
