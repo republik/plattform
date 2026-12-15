@@ -2,7 +2,7 @@ const { ensureSignedIn } = require('@orbiting/backend-modules-auth')
 
 module.exports = async (_, args, context) => {
   const { id } = args
-  const { pgdb, user: me, t, pubsub, req, loaders } = context
+  const { pgdb, user: me, t, req, loaders } = context
 
   ensureSignedIn(req)
 
@@ -23,10 +23,6 @@ module.exports = async (_, args, context) => {
     { readAt: new Date() },
   )
   loaders.Notification.byKeyObj().clearAll()
-
-  await pubsub.publish('notification', {
-    notification: updatedNotification,
-  })
 
   return updatedNotification
 }

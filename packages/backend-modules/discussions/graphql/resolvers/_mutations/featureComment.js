@@ -5,7 +5,7 @@ const { getDefaultFeaturedTarget } = require('../../../lib/Comment')
 
 module.exports = async (_, args, context) => {
   const { id, content, targets = [] } = args
-  const { pgdb, user: me, t, loaders, pubsub } = context
+  const { pgdb, user: me, t, loaders } = context
 
   Roles.ensureUserHasRole(me, 'editor')
 
@@ -30,12 +30,6 @@ module.exports = async (_, args, context) => {
 
   await Promise.all([
     loaders.Comment.byId.clear(comment.id),
-    pubsub.publish('comment', {
-      comment: {
-        mutation: 'UPDATED',
-        node: newComment,
-      },
-    }),
     slack.publishCommentFeatured(
       me,
       newComment,

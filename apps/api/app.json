@@ -151,9 +151,6 @@
     },
     "STRIPE_TEST_MODE": {
       "required": true
-    },
-    "WS_KEEPALIVE_INTERVAL": {
-      "required": true
     }
   },
   "formation": {

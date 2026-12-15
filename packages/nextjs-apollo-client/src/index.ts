@@ -13,7 +13,6 @@ import makeWithApollo from './helpers/withApollo'
 type CreateApolloClientUtilitiesOptions = Pick<
   ApolloClientOptions,
   | 'apiUrl'
-  | 'wsUrl'
   | 'mobileConfigOptions'
   | 'name'
   | 'version'
@@ -61,7 +60,6 @@ export function createApolloClientUtilities(
   }
 }
 
-export { hasSubscriptionOperation } from './apollo/apolloLink'
 export { APOLLO_STATE_PROP_NAME } from './apollo/apolloClient'
 export type { PagePropsWithApollo } from './helpers/withApollo'
 

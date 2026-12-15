@@ -3,7 +3,6 @@ module.exports = `
 schema {
   query: queries
   mutation: mutations
-  subscription: subscriptions
 }
 
 type queries {
@@ -118,9 +117,5 @@ type mutations {
   ): Boolean!
 
   setOnboarded: User!
-}
-
-type subscriptions {
-  greeting: Greeting!
 }
 `

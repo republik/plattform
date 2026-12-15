@@ -135,26 +135,20 @@ export const SET_DISCUSSION_PREFERENCES_MUTATION = gql`
 `
 
 /*
- * SUBSCRIPTIONS
+ * POLLING
  */
 
-export const webNotificationSubscription = gql`
-  subscription {
-    webNotification {
-      title
-      body
-      icon
-      url
-      tag
-    }
-  }
-`
-
-export const COMMENT_SUBSCRIPTION = gql`
-  subscription discussionComments($discussionId: ID!) {
-    comment(discussionId: $discussionId) {
-      mutation
-      node {
+// Newest comments of a discussion across all depths (flat list). Polled
+// periodically to pick up comments written by other users.
+export const DISCUSSION_NEW_COMMENTS_QUERY = gql`
+  query discussionNewComments($discussionId: ID!, $first: Int!) {
+    comments(
+      discussionId: $discussionId
+      orderBy: DATE
+      orderDirection: DESC
+      first: $first
+    ) {
+      nodes {
         ...Comment
       }
     }
