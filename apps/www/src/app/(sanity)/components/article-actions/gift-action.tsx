@@ -70,10 +70,7 @@ export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
       {error ? (
         <p className={noteStyle}>{t('article/actions/gift/error')}</p>
       ) : !giftUrl ? (
-        <div className={menuItemStyle} aria-live='polite'>
-          <Spinner size='small' />
-          {t('article/actions/gift/loading')}
-        </div>
+        <GiftShareTargetsLoading emailSubject={emailSubject} />
       ) : (
         <GiftShareTargets
           url={giftUrl}
@@ -216,6 +213,35 @@ function GiftShareTargets({
           </Menu.Item>
         ),
       )}
+    </>
+  )
+}
+
+/**
+ * Stands in for `GiftShareTargets` while the link is minted: the same rows,
+ * disabled, so the menu doesn't grow once the link arrives.
+ */
+function GiftShareTargetsLoading({ emailSubject }: { emailSubject: string }) {
+  const { t } = useTranslation()
+
+  return (
+    <>
+      <div className={menuItemStyle} aria-live='polite' data-disabled=''>
+        <Link size={ACTION_ICON_SIZE} />
+        {t('article/actions/gift/loading')}
+        <Spinner size='small' />
+      </div>
+      {getShareTargets('', emailSubject).map(({ name, icon: Icon, label }) => (
+        <div
+          key={name}
+          className={menuItemStyle}
+          aria-disabled='true'
+          data-disabled=''
+        >
+          <Icon size={ACTION_ICON_SIZE} />
+          {label}
+        </div>
+      ))}
     </>
   )
 }

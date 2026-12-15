@@ -30,9 +30,9 @@ function GiftExpiredHeader() {
       <Login />
       <img
         width={141}
-        height='auto'
+        height={141}
         className={css({ mx: 'auto' })}
-        src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam_shut_once.gif`}
+        src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam-closes_simple.gif`}
       />
       <h2>{t('paynotes/gift/expired/title')}</h2>
       <div className={css({ textStyle: 'airy' })}>

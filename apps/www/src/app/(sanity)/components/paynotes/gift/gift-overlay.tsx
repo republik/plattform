@@ -85,7 +85,7 @@ function GiftOverlayDialog() {
               </div>
               <img
                 width={141}
-                height='auto'
+                height={141}
                 src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam-opens_simple.gif`}
               />
               <Dialog.Title asChild>
