@@ -1,18 +1,34 @@
 'use client'
 
 import FollowCollectionContainer from '@/app/(sanity)/components/follow/follow-collection-container'
-import { NewsletterSubscribeButton } from '@/app/(sanity)/components/newsletters/newsletter-subscribe'
+import {
+  type NewsletterSignupPlacement,
+  NewsletterSubscribeButton,
+} from '@/app/(sanity)/components/newsletters/newsletter-subscribe'
 import type { ArticleNewsletter } from '@/app/(sanity)/lib/types'
 import { urlFor } from '@/app/(sanity)/lib/urlFor'
+import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
 import { useTranslation } from '@/lib/withT'
 import { css } from '@republik/theme/css'
+import { useEffect } from 'react'
 
 function NewsletterArticleCard({
   newsletter,
+  placement,
 }: {
   newsletter: ArticleNewsletter
+  placement: NewsletterSignupPlacement
 }) {
   const { t } = useTranslation()
+  const trackEvent = useTrackEvent()
+
+  useEffect(() => {
+    trackEvent({
+      action: 'Newsletter Signup is showing',
+      name: newsletter.title,
+      placement,
+    })
+  }, [trackEvent, newsletter.title, placement])
 
   return (
     <FollowCollectionContainer>
@@ -62,7 +78,10 @@ function NewsletterArticleCard({
           <p className={css({ color: 'textSoft', mb: '4' })}>
             {newsletter.frequency}
           </p>
-          <NewsletterSubscribeButton newsletter={newsletter} />
+          <NewsletterSubscribeButton
+            newsletter={newsletter}
+            placement={placement}
+          />
         </div>
       </div>
     </FollowCollectionContainer>

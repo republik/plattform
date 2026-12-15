@@ -19,10 +19,15 @@ import { css } from '@republik/theme/css'
 import { useState } from 'react'
 import isEmail from 'validator/lib/isEmail'
 
+// for plausible event
+export type NewsletterSignupPlacement = 'article-inline' | 'article-end'
+
 function NewsletterSubscribeForm({
   newsletter,
+  placement,
 }: {
   newsletter: Pick<ArticleNewsletter, 'name' | 'title'>
+  placement?: NewsletterSignupPlacement
 }) {
   const { t } = useTranslation()
   const track = useTrackEvent()
@@ -67,6 +72,7 @@ function NewsletterSubscribeForm({
     track({
       action: 'Anonymous Newsletter Subscribe',
       name: newsletter.title,
+      ...(placement && { placement }),
     })
     setIsPending(false)
     setConfirmEmail(true)
@@ -125,8 +131,10 @@ function NewsletterSubscribeForm({
 
 export function NewsletterSubscribeButton({
   newsletter,
+  placement,
 }: {
   newsletter: Pick<ArticleNewsletter, 'name' | 'title'>
+  placement?: NewsletterSignupPlacement
 }) {
   const { t } = useTranslation()
   const [updateNewsletterSubscription] = useMutation(
@@ -140,7 +148,9 @@ export function NewsletterSubscribeButton({
   if (!data) return null
 
   if (!data.me) {
-    return <NewsletterSubscribeForm newsletter={newsletter} />
+    return (
+      <NewsletterSubscribeForm newsletter={newsletter} placement={placement} />
+    )
   }
 
   const subscriptions = data.me.newsletterSettings.subscriptions
@@ -166,6 +176,7 @@ export function NewsletterSubscribeButton({
           ? 'Newsletter Subscribe'
           : 'Newsletter Unsubscribe',
         name: newsletter.title,
+        ...(placement && { placement }),
       })
     }
     setIsPending(false)
