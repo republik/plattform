@@ -13,12 +13,18 @@ import { useTranslation } from '@/lib/withT'
 import * as Dialog from '@radix-ui/react-dialog'
 import { css } from '@republik/theme/css'
 import { usePathname } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 function GiftOverlayDialog() {
   const { t } = useTranslation()
   const trackEvent = useTrackEvent()
   const [isOpen, setIsOpen] = useState<boolean>(true)
+
+  useEffect(() => {
+    trackEvent({
+      action: 'is showing',
+    })
+  }, [trackEvent])
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
@@ -42,11 +48,6 @@ function GiftOverlayDialog() {
           })}
         >
           <Dialog.Content
-            onEscapeKeyDown={() =>
-              trackEvent({
-                action: 'Closed via escape key',
-              })
-            }
             onPointerDownOutside={(event) => event.preventDefault()}
             aria-describedby={undefined}
             className={css({
@@ -85,7 +86,7 @@ function GiftOverlayDialog() {
               <img
                 width={141}
                 height='auto'
-                src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam_opens_once.gif`}
+                src={`${CDN_FRONTEND_BASE_URL}/static/regwall/clam-opens_simple.gif`}
               />
               <Dialog.Title asChild>
                 <h2
@@ -108,14 +109,7 @@ function GiftOverlayDialog() {
                 {t('paynotes/gift/description')}
               </p>
 
-              <Dialog.Close
-                asChild
-                onClick={() => {
-                  trackEvent({
-                    action: 'Closed via "Not now"',
-                  })
-                }}
-              >
+              <Dialog.Close asChild>
                 <Button>{t('paynotes/gift/cta')}</Button>
               </Dialog.Close>
             </div>

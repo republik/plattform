@@ -4,13 +4,17 @@ import { usePaynotes } from '@/app/(sanity)/components/paynotes/paynotes-context
 import Login from '@/app/(sanity)/components/paynotes/regwall/login'
 import TrialForm from '@/app/components/auth/trial'
 import { PaynoteSection } from '@/app/components/ui/containers'
-import { EventTrackingContext } from '@/app/lib/analytics/event-tracking'
+import {
+  EventTrackingContext,
+  useTrackEvent,
+} from '@/app/lib/analytics/event-tracking'
 import { CDN_FRONTEND_BASE_URL } from '@/lib/constants'
 import { useTranslation } from '@/lib/withT'
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { css } from '@republik/theme/css'
 import { usePathname } from 'next/navigation'
+import { useEffect } from 'react'
 
 function GiftExpiredHeader() {
   const { t } = useTranslation()
@@ -43,6 +47,14 @@ function GiftExpiredHeader() {
 }
 
 function ExpiredGiftDialog() {
+  const trackEvent = useTrackEvent()
+
+  useEffect(() => {
+    trackEvent({
+      action: 'is showing',
+    })
+  }, [trackEvent])
+
   return (
     <Dialog.Root open={true}>
       <Dialog.Portal>

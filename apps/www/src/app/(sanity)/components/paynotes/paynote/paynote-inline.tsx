@@ -80,7 +80,7 @@ function PaynoteInline() {
 
           <Offers
             additionalShopParams={{
-              rep_ui_component: 'paynote-overlay',
+              rep_ui_component: 'paynote-inline',
               rep_paynote_title: paynote.title,
               rep_trial_status: trialStatus,
               ...getMeteringData('rep_'),
