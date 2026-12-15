@@ -10,7 +10,7 @@ const send = async (args, context) => {
   const { sendMailTemplate } = require('@orbiting/backend-modules-mail')
 
   const { users, content } = args
-  const { pgdb, pubsub, t } = context
+  const { pgdb, t } = context
   if (!args.event || !users || !content || !content.app) {
     console.error('missing arg')
     throw new Error(t('api/unexpected'))
@@ -87,9 +87,6 @@ const send = async (args, context) => {
     return
   }
 
-  const webUserIds = notifications
-    .filter((n) => n.channels.indexOf('WEB') > -1)
-    .map((n) => n.user.id)
   const appUserIds = notifications
     .filter((n) => n.channels.indexOf('APP') > -1)
     .map((n) => n.user.id)
@@ -101,11 +98,6 @@ const send = async (args, context) => {
   // this actual sending could be done async
   await Promise.all(
     [
-      webUserIds.length &&
-        pubsub.publish('webNotification', {
-          webNotification: content.app,
-          userIds: webUserIds,
-        }),
       appUserIds.length &&
         pushNotifications
           .publish(appUserIds, content.app, context)
@@ -136,13 +128,6 @@ const send = async (args, context) => {
             ),
           ),
         ),
-      Promise.all(
-        notifications.map((n) =>
-          pubsub.publish('notification', {
-            notification: n,
-          }),
-        ),
-      ),
     ].filter(Boolean),
   )
 

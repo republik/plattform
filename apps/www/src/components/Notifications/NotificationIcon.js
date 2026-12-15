@@ -5,7 +5,7 @@ import { useColorContext } from '@project-r/styleguide'
 
 import withT from '@/lib/withT'
 
-import { notificationSubscription, withNotificationCount } from './enhancers'
+import { withNotificationCount } from './enhancers'
 import { containsUnread } from './index'
 
 const styles = {
@@ -27,31 +27,10 @@ const styles = {
 export default compose(
   withT,
   withNotificationCount,
-)(({ countData: { notifications, subscribeToMore, refetch } }) => {
+)(({ countData: { notifications, refetch } }) => {
   const [hasUnread, setUnread] = useState(containsUnread(notifications))
-  const subscribe = () =>
-    subscribeToMore({
-      document: notificationSubscription,
-      updateQuery: (prev = {}, { subscriptionData }) => {
-        if (!subscriptionData.data || !subscriptionData.data.notification) {
-          return prev
-        }
-        return {
-          ...prev,
-          notifications: {
-            ...prev.notifications,
-            nodes: [subscriptionData.data.notification].concat(
-              prev.notifications.nodes,
-            ),
-          },
-        }
-      },
-    })
-
   useEffect(() => {
     setUnread(containsUnread(notifications))
-    const unsubscribe = subscribe()
-    return () => unsubscribe()
   }, [notifications])
 
   useEffect(() => {

@@ -35,7 +35,9 @@ function FollowArticle({
   }
 
   if (newsletter) {
-    return <NewsletterArticleCard newsletter={newsletter} />
+    return (
+      <NewsletterArticleCard newsletter={newsletter} placement='article-end' />
+    )
   }
 
   if (collection) {

@@ -14,7 +14,6 @@ export type Branded<T, B> = T & Brand<B>
 export interface ConnectionContext {
   pgdb: PgDb
   redis: any
-  pubsub: any
   logger: Logger
 }
 export interface GraphqlContext extends ConnectionContext {

@@ -83,6 +83,7 @@
       "dotEnv": [".env.test.local", ".env.local", ".env.test", ".env"]
     },
     "@orbiting/backend-modules-test#test": {
+      "dependsOn": ["^build"],
       "cache": false
     },
     "prepare": {

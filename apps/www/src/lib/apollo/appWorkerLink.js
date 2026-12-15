@@ -1,54 +1,7 @@
 import { ApolloLink, Observable } from '@apollo/client'
-import { SubscriptionClient } from 'subscriptions-transport-ws'
 import { postMessage } from '../withInNativeApp'
 import { v4 as uuid } from 'uuid'
 import { parseJSONObject } from '../safeJSON'
-
-export const hasSubscriptionOperation = ({ query: { definitions } }) =>
-  definitions.some(
-    ({ kind, operation }) =>
-      kind === 'OperationDefinition' && operation === 'subscription',
-  )
-
-const GQL_MESSAGES_TYPES = ['start', 'data', 'stop', 'error', 'complete']
-
-// WebSocket compliant interface to handle subscriptions via app worker
-class WorkerInterface {
-  constructor(url, protocol) {
-    this.url = url
-    this.protocol = protocol
-    this.readyState = WorkerInterface.OPEN
-    this.onMessageCallback = null
-  }
-
-  send(serializedMessage) {
-    postMessage(serializedMessage)
-  }
-
-  close() {
-    document.removeEventListener('message', this.onMessageCallback)
-  }
-
-  onMessage(fn) {
-    return ({ data }) => {
-      const d = parseJSONObject(data)
-
-      if (GQL_MESSAGES_TYPES.includes(d.type)) {
-        fn({ data })
-      }
-    }
-  }
-
-  set onmessage(fn) {
-    this.onMessageCallback = this.onMessage(fn)
-
-    document.addEventListener('message', this.onMessageCallback)
-  }
-}
-
-WorkerInterface.CLOSED = 'CLOSED'
-WorkerInterface.OPEN = 'OPEN'
-WorkerInterface.CONNECTING = 'CONNECTING'
 
 // Apollo link implementation to resolve queries and mutations via app worker
 class PromiseWorkerLink extends ApolloLink {
@@ -111,27 +64,6 @@ class PromiseWorkerLink extends ApolloLink {
   }
 }
 
-// Apollo link implementation to resolve subscriptions via app worker
-class SubscriptionWorkerLink extends ApolloLink {
-  constructor() {
-    super()
-    this.subscriptionClient = new SubscriptionClient(null, {}, WorkerInterface)
-  }
-
-  request(operation) {
-    return this.subscriptionClient.request(operation)
-  }
-}
-
 // Create app worker link instance
-// Uses both promise or subscription links based on operation type
-export const createAppWorkerLink = () => {
-  const promiseWorkerLink = new PromiseWorkerLink()
-  const subscriptionWorkerLink = new SubscriptionWorkerLink()
-
-  return ApolloLink.split(
-    hasSubscriptionOperation,
-    subscriptionWorkerLink,
-    promiseWorkerLink,
-  )
-}
+// Resolves queries and mutations via the app worker. Subscriptions are not supported.
+export const createAppWorkerLink = () => new PromiseWorkerLink()

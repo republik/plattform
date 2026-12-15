@@ -55,7 +55,6 @@ const loadModule = (root) => {
   const typeResolvers = requireDirectory(path.join(root, 'resolvers/'), [
     '_queries',
     '_mutations',
-    '_subscriptions',
   ])
   return {
     schema,
@@ -71,11 +70,6 @@ const loadModule = (root) => {
         ),
         mutations: requireDirectory(
           path.join(root, 'resolvers/', '_mutations/'),
-          [],
-          true,
-        ),
-        subscriptions: requireDirectory(
-          path.join(root, 'resolvers/', '_subscriptions/'),
           [],
           true,
         ),

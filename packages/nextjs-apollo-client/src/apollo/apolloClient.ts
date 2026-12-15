@@ -30,7 +30,6 @@ export type ApolloClientOptions = {
   name?: string
   version?: string
   apiUrl: string
-  wsUrl?: string
   headers?: { [key: string]: string } | IncomingHttpHeaders
   onResponse?: (response: Response) => void
   mobileConfigOptions?: {

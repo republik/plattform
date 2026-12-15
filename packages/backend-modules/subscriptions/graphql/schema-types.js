@@ -140,14 +140,5 @@ type NotificationContent {
   url: String!
 }
 
-type WebNotification {
-  title: String!
-  body: String!
-  icon: String!
-  url: String!
-  # see https://developer.mozilla.org/en-US/docs/Web/API/Notification/tag
-  tag: String!
-}
-
 
 `

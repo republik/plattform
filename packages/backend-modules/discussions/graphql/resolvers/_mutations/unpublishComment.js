@@ -3,7 +3,7 @@ const slack = require('../../../lib/slack')
 
 module.exports = async (_, args, context) => {
   const { id } = args
-  const { pgdb, user, t, pubsub } = context
+  const { pgdb, user, t } = context
 
   const transaction = await pgdb.transactionBegin()
   try {
@@ -37,13 +37,6 @@ module.exports = async (_, args, context) => {
     )
 
     await transaction.transactionCommit()
-
-    await pubsub.publish('comment', {
-      comment: {
-        mutation: 'UPDATED',
-        node: updatedComment,
-      },
-    })
 
     await slack.publishCommentUnpublish(
       user,

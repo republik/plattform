@@ -6,7 +6,7 @@ const { timeahead } = require('@orbiting/backend-modules-formats')
 const userWaitUntil = require('../Discussion/userWaitUntil')
 
 module.exports = async (_, args, context) => {
-  const { pgdb, user, t, pubsub, loaders } = context
+  const { pgdb, user, t, loaders } = context
   const { id, content, tags } = args
 
   const transaction = await pgdb.transactionBegin()
@@ -71,12 +71,6 @@ module.exports = async (_, args, context) => {
     if (newComment) {
       await Promise.all([
         loaders.Comment.byId.clear(comment.id),
-        pubsub.publish('comment', {
-          comment: {
-            mutation: 'UPDATED',
-            node: newComment,
-          },
-        }),
         slack.publishCommentUpdate(newComment, comment, discussion, context),
       ]).catch((e) => {
         console.error(e)
