@@ -9,7 +9,8 @@
     "declarationDir": "build/@types",
     "declarationMap": true,
     "noImplicitAny": true,
-    "strict": true
+    "strict": true,
+    "rewriteRelativeImportExtensions": true
   },
   "include": ["."],
   "exclude": [
