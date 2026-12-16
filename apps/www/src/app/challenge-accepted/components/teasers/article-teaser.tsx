@@ -1,71 +1,15 @@
-import { getClient } from '@/app/lib/apollo/client'
+import { hasContent } from '@/app/(sanity)/components/portable-text/helpers/hasContent'
+import { InlinePortableText } from '@/app/(sanity)/components/portable-text/render'
+import { formatContributors } from '@/app/(sanity)/components/teaser/_shared/teaser-byline'
+import { TeaserImage } from '@/app/(sanity)/components/teaser/_shared/teaser-image'
+import { CHALLENGE_ACCEPTED_TEASER_QUERY } from '@/app/(sanity)/groq/challenge-accepted-teaser-query'
+import { sanityClientFetch } from '@/app/(sanity)/lib/fetch'
+import { getMe } from '@/app/lib/auth/me'
+import { PUBLIC_BASE_URL } from '@/lib/constants'
 import { css } from '@republik/theme/css'
 import Link from '@/app/components/ui/link'
 import Image from 'next/image'
-import formatCredits from '@/components/Feed/formatCredits'
 import { vstack } from '@republik/theme/patterns'
-
-import { renderMdast } from '@/app/lib/mdast/render'
-import { getMe } from '@/app/lib/auth/me'
-import {
-  ArticleTeaserDocument,
-  ArticleTeaserQuery,
-} from '#graphql/republik-api/__generated__/gql/graphql'
-import { PUBLIC_BASE_URL } from '@/lib/constants'
-
-const getResizefromURL = (url, size) => {
-  const imgURL = new URL(url)
-  const sizeString = imgURL.searchParams.get('size')
-  if (!sizeString) {
-    return `${size}x`
-  }
-
-  const [w, h] = sizeString.split('x')
-
-  if (w >= h) {
-    return `x${size}`
-  }
-
-  return `${size}x`
-}
-
-const getResizedImageSrc = (url, width) => {
-  const imgURL = new URL(url)
-  imgURL.searchParams.set('resize', `${width}x`)
-  return imgURL.toString()
-}
-const getOriginalImageDimensions = (url) => {
-  const imgURL = new URL(url)
-  const sizeString = imgURL.searchParams.get('size')
-  const [width, height] = sizeString ? sizeString.split('x') : [1, 1]
-
-  return { width: +width || 1, height: +height || 1 }
-}
-
-// Start: Copied from styleguide TeaserFeed component with slight adaptations
-const matchType = (type) => (node) => node.type === type
-const creditsSchema = {
-  rules: [
-    {
-      matchMdast: matchType('link'),
-      props: (node) => ({
-        title: node.title,
-        href: node.url,
-      }),
-      component: ({ children }) => {
-        // Don't render as links because <a> cannot be nested (article teaser is already one)
-        return <span>{children}</span>
-      },
-    },
-    {
-      matchMdast: matchType('break'),
-      component: () => <br />,
-      isVoid: true,
-    },
-  ],
-}
-
-// End: Copied from styleguide TeaserFeed component with slight adaptations
 
 type ArticleProps = {
   path: string
@@ -73,20 +17,15 @@ type ArticleProps = {
 }
 
 export const ArticleTeaser = async ({ path, image }: ArticleProps) => {
-  // To support path with query params, we use the URL API
-  // and extract the pathname from it.
-  const url = new URL(path, PUBLIC_BASE_URL)
-  // Wrap GraphQL API calls in try/catch because Apollo Client will throw on networkError
   try {
-    const client = await getClient()
-    const { data } = await client.query<ArticleTeaserQuery>({
-      query: ArticleTeaserDocument,
-      variables: { path: url.pathname },
+    // To support path with query params, we use the URL API
+    // and extract the pathname from it.
+    const { pathname } = new URL(path, PUBLIC_BASE_URL)
+    const article = await sanityClientFetch(CHALLENGE_ACCEPTED_TEASER_QUERY, {
+      slug: pathname,
     })
 
-    const { article } = data
-
-    if (!data.article) {
+    if (!article) {
       const { me } = await getMe()
 
       // Show warning to editors
@@ -111,7 +50,7 @@ export const ArticleTeaser = async ({ path, image }: ArticleProps) => {
       return null
     }
 
-    const overrideImage = !!image
+    const credits = formatContributors(article)
 
     return (
       <Link
@@ -124,7 +63,7 @@ export const ArticleTeaser = async ({ path, image }: ArticleProps) => {
             color: 'text.white',
           })}
         >
-          {overrideImage ? (
+          {image ? (
             <Image
               alt=''
               src={image.url}
@@ -137,21 +76,12 @@ export const ArticleTeaser = async ({ path, image }: ArticleProps) => {
               })}
             />
           ) : (
-            <>
-              {article.meta.image && (
-                <Image
-                  alt=''
-                  src={getResizedImageSrc(article.meta.image, 1500)}
-                  {...getOriginalImageDimensions(article.meta.image)}
-                  className={css({
-                    width: 'full',
-                    height: 'auto',
-                    objectFit: 'contain',
-                  })}
-                  unoptimized
-                />
-              )}
-            </>
+            <TeaserImage
+              image={article.image}
+              alt=''
+              width={1200}
+              height={900}
+            />
           )}
           <div
             className={vstack({
@@ -162,22 +92,16 @@ export const ArticleTeaser = async ({ path, image }: ArticleProps) => {
             })}
           >
             <h3 className={css({ textStyle: 'teaserTitle' })}>
-              {article.meta.title}
+              <InlinePortableText value={article.title} />
             </h3>
-            <p className={css({ textStyle: 'teaserLead' })}>
-              {article.meta.description}
-            </p>
-            <p
-              className={css({
-                textStyle: 'teaserCredits',
-                '& > a': {
-                  color: 'text.white',
-                  textDecoration: 'underline',
-                },
-              })}
-            >
-              {renderMdast(formatCredits(article.meta.credits), creditsSchema)}
-            </p>
+            {hasContent(article.description) && (
+              <p className={css({ textStyle: 'teaserLead' })}>
+                <InlinePortableText value={article.description} />
+              </p>
+            )}
+            {credits && (
+              <p className={css({ textStyle: 'teaserCredits' })}>{credits}</p>
+            )}
           </div>
         </div>
       </Link>

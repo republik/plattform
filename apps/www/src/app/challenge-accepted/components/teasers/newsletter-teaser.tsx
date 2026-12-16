@@ -1,23 +1,20 @@
-import { ArticleTeaserDocument } from '#graphql/republik-api/__generated__/gql/graphql'
-import { getClient } from '@/app/lib/apollo/client'
-import { getMe } from '@/app/lib/auth/me'
 import { css } from '@republik/theme/css'
 import Link from '@/app/components/ui/link'
+import { hasContent } from '@/app/(sanity)/components/portable-text/helpers/hasContent'
+import { InlinePortableText } from '@/app/(sanity)/components/portable-text/render'
+import { CHALLENGE_ACCEPTED_TEASER_QUERY } from '@/app/(sanity)/groq/challenge-accepted-teaser-query'
+import { sanityClientFetch } from '@/app/(sanity)/lib/fetch'
+import { getMe } from '@/app/lib/auth/me'
 
 type NewsletterProps = {
   path: string
 }
 
 export const NewsletterTeaser = async ({ path }: NewsletterProps) => {
-  // Wrap GraphQL API calls in try/catch because Apollo Client will throw on networkError
   try {
-    const client = await getClient()
-    const { data } = await client.query({
-      query: ArticleTeaserDocument,
-      variables: { path },
+    const article = await sanityClientFetch(CHALLENGE_ACCEPTED_TEASER_QUERY, {
+      slug: path,
     })
-
-    const { article } = data
 
     if (!article) {
       const { me } = await getMe()
@@ -57,11 +54,13 @@ export const NewsletterTeaser = async ({ path }: NewsletterProps) => {
         >
           <p>Newsletter</p>
           <h3 className={css({ textStyle: 'newsletterTeaserTitle', mb: '4' })}>
-            {article.meta.title}
+            <InlinePortableText value={article.title} />
           </h3>
-          <p className={css({ textStyle: 'teaserLeadSans', mb: '4' })}>
-            {article.meta.description}
-          </p>
+          {hasContent(article.description) && (
+            <p className={css({ textStyle: 'teaserLeadSans', mb: '4' })}>
+              <InlinePortableText value={article.description} />
+            </p>
+          )}
           <p
             className={css({
               // textStyle: 'teaserLeadSans',
