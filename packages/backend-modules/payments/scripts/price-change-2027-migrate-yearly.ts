@@ -12,8 +12,10 @@
  *   node --env-file=../../../../apps/api/.env price-change-2027-migrate-yearly.ts plan --opt-out users.csv [--live]
  *   node --env-file=../../../../apps/api/.env price-change-2027-migrate-yearly.ts apply --plan <plan.json> [--live]
  *   node --env-file=../../../../apps/api/.env price-change-2027-migrate-yearly.ts verify --plan <plan.json> [--live]
+ *   DATABASE_URL (SELECT only): notice mailLog – only notified members are migrated
+ *   test mode without notices in the DB: plan --ignore-notices (refused with --live)
  *   options: --out <dir> (default ~/price-change-2027-migration), --concurrency 8, --limit <n>,
- *            --no-opt-out, DATABASE_URL (SELECT only, maps opt-out user ids to customers)
+ *            --no-opt-out
  */
 import { run } from './price-change-2027-migrate-lib.ts'
 
@@ -28,6 +30,7 @@ run({
   transitionAmountOff: 20_00,
   optOut: true,
   liveConfirmation: 'PREISE 2027 JAHRES-ABO LIVE',
+  noticeMailType: 'price_change_2027_yearly_notice',
 }).catch((e) => {
   console.error(e)
   process.exit(1)

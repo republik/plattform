@@ -12,6 +12,8 @@
  *   node --env-file=../../../../apps/api/.env price-change-2027-migrate-monthly.ts plan [--live]
  *   node --env-file=../../../../apps/api/.env price-change-2027-migrate-monthly.ts apply --plan <plan.json> [--live]
  *   node --env-file=../../../../apps/api/.env price-change-2027-migrate-monthly.ts verify --plan <plan.json> [--live]
+ *   DATABASE_URL (SELECT only): notice mailLog – only notified members are migrated
+ *   test mode without notices in the DB: plan --ignore-notices (refused with --live)
  *   options: --out <dir> (default ~/price-change-2027-migration), --concurrency 8, --limit <n>
  */
 import { run } from './price-change-2027-migrate-lib.ts'
@@ -27,6 +29,7 @@ run({
   transitionAmountOff: 2_00,
   optOut: false,
   liveConfirmation: 'PREISE 2027 MONATS-ABO LIVE',
+  noticeMailType: 'price_change_2027_monthly_notice',
 }).catch((e) => {
   console.error(e)
   process.exit(1)

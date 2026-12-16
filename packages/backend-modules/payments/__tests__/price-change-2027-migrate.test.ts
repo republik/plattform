@@ -14,6 +14,7 @@ const ctx = {
   oldPriceIds: new Set(['old']),
   newPriceId: 'new',
   optOutCustomers: new Set(['cus_optout']),
+  notifiedCustomers: new Set(['cus_1', 'cus_optout']),
 }
 
 const sub = (over: Partial<SubscriptionFacts> = {}): SubscriptionFacts => ({
@@ -68,6 +69,7 @@ describe('classify', () => {
     ],
     ['status canceled', { status: 'canceled' }],
     ['opt-out', { customer: 'cus_optout' }],
+    ['no notice sent', { customer: 'cus_not_notified' }],
     ['cancelling', { cancelAtPeriodEnd: true }],
     ['managed by schedule', { schedule: 'sub_sched_1' }],
     [

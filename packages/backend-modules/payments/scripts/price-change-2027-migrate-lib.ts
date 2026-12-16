@@ -21,7 +21,11 @@
  *   verify  --plan <file>. Re-reads every planned subscription and previews its
  *           next invoice: new price, marker, expected amount and discount.
  *
- * SKIPPED (reason in the report): not active, cancelling, managed by a schedule,
+ * ONLY NOTIFIED MEMBERS: a subscription is migrated only if its member got the
+ * price change notice (public."mailLog", type price_change_2027_<monthly|yearly>_notice,
+ * SENT/SCHEDULED, matched by user id or email). Needs DATABASE_URL (SELECT only).
+ *
+ * SKIPPED (reason in the report): no notice sent, not active, cancelling, managed by a schedule,
  * additional items (recurring donation), reduced membership, U30 («Angebot für
  * Junge», keeps 99.– / 9.–), any discount that still applies to the next invoice
  * (manual review), opt-out (yearly only).
@@ -63,6 +67,8 @@ export type MigrationConfig = {
   transitionAmountOff: number
   optOut: boolean
   liveConfirmation: string
+  // mailLog type of the price change notice: only notified members are migrated
+  noticeMailType: string
 }
 
 // ---------------------------------------------------------------- classification (pure)
@@ -99,6 +105,7 @@ export function classify(
     oldPriceIds: Set<string>
     newPriceId: string
     optOutCustomers: Set<string>
+    notifiedCustomers: Set<string>
   },
 ): Classification {
   const item = sub.items.find((i) => ctx.oldPriceIds.has(i.priceId))
@@ -124,6 +131,8 @@ export function classify(
   if (sub.metadata['republik.reduced-price-reason'])
     return skip('reduced membership')
   if (sub.coupons.some(isU30Coupon)) return skip('U30 – keeps current price')
+  // the price change rules as communicated: only members who got the notice
+  if (!ctx.notifiedCustomers.has(sub.customer)) return skip('no notice sent')
 
   // other (e.g. used-up once) discounts don't block here: the plan previews the
   // next invoice and only migrates if no discount applies to it any more. The
@@ -188,6 +197,7 @@ type Args = {
   optOutFile?: string
   noOptOut: boolean
   maxPlanAgeHours: number
+  ignoreNotices: boolean
 }
 
 function parseArgs(config: MigrationConfig): Args {
@@ -214,7 +224,11 @@ function parseArgs(config: MigrationConfig): Args {
     optOutFile: option('--opt-out'),
     noOptOut: argv.includes('--no-opt-out'),
     maxPlanAgeHours: Number(option('--max-plan-age-hours') ?? 24),
+    // test mode only: treat everyone as notified (no mailLog in the test DB)
+    ignoreNotices: argv.includes('--ignore-notices'),
   }
+  if (args.ignoreNotices && args.live)
+    fail('--ignore-notices is not allowed with --live')
   if (mode !== 'plan' && !args.plan) fail(`${mode} needs --plan <file>`)
   if (mode === 'plan' && config.optOut && !args.optOutFile && !args.noOptOut) {
     fail('plan needs --opt-out <users.csv> (or explicitly --no-opt-out)')
@@ -435,37 +449,58 @@ async function loadOptOutCustomers(config: MigrationConfig, file: string) {
   }
 }
 
-// user ids for the plan CSV (cross-check against the notice recipients);
-// optional, read-only, needs DATABASE_URL
-async function addUserIds(
-  config: MigrationConfig,
-  entries: { customer: string; userId?: string }[],
-) {
+// user id + notice status per Stripe customer (read-only). A customer counts
+// as notified if its user got the notice mail (mailLog, by user id or email).
+async function loadNotices(config: MigrationConfig, customerIds: string[]) {
   if (!process.env.DATABASE_URL) {
-    console.log('DATABASE_URL not set – plan without user ids')
-    return
+    fail('DATABASE_URL missing (SELECT only: notice mailLog + user ids)')
   }
-  const customerIds = [...new Set(entries.map((e) => e.customer))]
   const pgdb = await PgDb.connect({
     connectionString: process.env.DATABASE_URL,
   })
   try {
-    const rows: { userId: string; customerId: string }[] = await pgdb.query(
-      `SELECT "userId", "customerId" FROM payments."stripeCustomers"
-        WHERE company::text = :company AND "customerId" = ANY(:customerIds)
-       UNION
-       SELECT s."userId", s.id AS "customerId"
-         FROM public."stripeCustomers" s
-         JOIN public.companies c ON c.id = s."companyId"
-        WHERE c.name::text = :company AND s.id = ANY(:customerIds)`,
-      { company: config.company, customerIds },
+    const [{ count }]: { count: number }[] = await pgdb.query(
+      `SELECT count(*)::int AS count FROM public."mailLog"
+        WHERE type = :mailType AND status IN ('SENT', 'SCHEDULED')`,
+      { mailType: config.noticeMailType },
     )
-    const byCustomer = new Map(rows.map((r) => [r.customerId, r.userId]))
-    for (const e of entries) e.userId = byCustomer.get(e.customer)
-    const missing = entries.filter((e) => !e.userId).length
+    if (count === 0) {
+      fail(
+        `no sent ${config.noticeMailType} mails in mailLog – wrong DATABASE_URL?`,
+      )
+    }
+    const rows: { customerId: string; userId: string; notified: boolean }[] =
+      await pgdb.query(
+        `WITH customers AS (
+           SELECT "customerId", "userId" FROM payments."stripeCustomers"
+            WHERE company::text = :company AND "customerId" = ANY(:customerIds)
+           UNION
+           SELECT s.id AS "customerId", s."userId"
+             FROM public."stripeCustomers" s
+             JOIN public.companies c ON c.id = s."companyId"
+            WHERE c.name::text = :company AND s.id = ANY(:customerIds)
+         )
+         SELECT c."customerId", c."userId",
+                EXISTS (
+                  SELECT 1 FROM public."mailLog" ml
+                   WHERE ml.type = :mailType
+                     AND ml.status IN ('SENT', 'SCHEDULED')
+                     AND (ml."userId" = c."userId" OR lower(ml.email) = lower(u.email))
+                ) AS notified
+           FROM customers c
+           JOIN public.users u ON u.id = c."userId"`,
+        {
+          company: config.company,
+          customerIds,
+          mailType: config.noticeMailType,
+        },
+      )
+    const byCustomer = new Map(rows.map((r) => [r.customerId, r]))
+    const notified = rows.filter((r) => r.notified).length
     console.log(
-      `user ids: ${entries.length - missing} found, ${missing} without user`,
+      `notice ${config.noticeMailType}: ${count} mails sent; customers on the old price: ${customerIds.length}, with user ${byCustomer.size}, notified ${notified}`,
     )
+    return byCustomer
   } finally {
     await pgdb.close()
   }
@@ -499,6 +534,8 @@ type Plan = {
   oldPriceIds: string[]
   transitionCouponId: string
   optOut: { file: string; userIds: number; customers: string[] } | null
+  noticeMailType: string
+  notifiedCustomers: string[]
   entries: PlanEntry[]
 }
 
@@ -542,10 +579,30 @@ async function plan(
     `[${config.company}] ${subs.size} subscriptions on the old price – classifying and previewing`,
   )
 
+  const customerIds = [
+    ...new Set([...subs.values()].map((s) => toFacts(s).customer)),
+  ]
+  const notices = args.ignoreNotices
+    ? new Map(
+        customerIds.map((c) => [
+          c,
+          { customerId: c, userId: undefined, notified: true },
+        ]),
+      )
+    : await loadNotices(config, customerIds)
+  if (args.ignoreNotices)
+    console.log(
+      '--ignore-notices: every customer counts as notified (test mode)',
+    )
+  const notifiedCustomers = [...notices.values()]
+    .filter((n) => n.notified)
+    .map((n) => n.customerId)
+
   const ctx = {
     oldPriceIds: new Set(oldPrices.map((p) => p.id)),
     newPriceId: newPrice.id,
     optOutCustomers: new Set(optOut?.customers ?? []),
+    notifiedCustomers: new Set(notifiedCustomers),
   }
 
   const entries = await mapPool(
@@ -614,7 +671,7 @@ async function plan(
     },
   )
 
-  await addUserIds(config, entries)
+  for (const e of entries) e.userId = notices.get(e.customer)?.userId
 
   const result: Plan = {
     kind: 'price-change-2027-migration-plan',
@@ -626,6 +683,8 @@ async function plan(
     oldPriceIds: oldPrices.map((p) => p.id),
     transitionCouponId: transitionCoupon.id,
     optOut,
+    noticeMailType: config.noticeMailType,
+    notifiedCustomers,
     entries,
   }
   const files = writeOutputs(
@@ -695,6 +754,7 @@ async function apply(
     oldPriceIds: new Set(p.oldPriceIds),
     newPriceId: p.newPriceId,
     optOutCustomers: new Set(p.optOut?.customers ?? []),
+    notifiedCustomers: new Set(p.notifiedCustomers),
   }
 
   const rows = await mapPool(todo, args.concurrency, async (entry) => {
