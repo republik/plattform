@@ -2,6 +2,7 @@ DROP VIEW IF EXISTS
   analytics.order_line_items,
   analytics.orders,
   analytics.charges,
+  analytics.invoice_discounts,
   analytics.invoices,
   analytics.subscription_cancellations,
   analytics.subscriptions,

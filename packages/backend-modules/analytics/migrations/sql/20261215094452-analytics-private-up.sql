@@ -3,7 +3,10 @@
 CREATE SCHEMA IF NOT EXISTS analytics_private;
 REVOKE ALL ON SCHEMA analytics_private FROM PUBLIC;
 
--- Secret for pseudonymised IDs in the analytics views: md5(<id>::text || secret).
+-- hmac() for the pseudonymised IDs.
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- Key for pseudonymised IDs in the analytics views: HMAC-SHA256 of the ID, first 128 bits as uuid.
 -- Exactly one row. A new secret changes every pseudonym.
 CREATE TABLE analytics_private.config (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
