@@ -195,7 +195,7 @@ async function latestPledge(db, membershipId) {
     userId: pledge.userId,
     membershipId,
     companyId: pkg.companyId,
-    // several options: AutoPay charges the PROLONG option price (regular)
+    // several items: AutoPay charges the membership item's price (lib/AutoPay.js)
     total: options > 1 ? OLD_TOTAL : pledge.total,
     withDiscount: options === 1 && pledge.donation < 0,
     withDonation: options === 1 && pledge.donation > 0,
@@ -203,8 +203,8 @@ async function latestPledge(db, membershipId) {
 }
 
 /**
- * AutoPay.suggest result; pledge with several options: AutoPay charges the
- * option price and ignores the donation → regular.
+ * AutoPay.suggest result; pledge with several items: AutoPay charges the
+ * membership item's price and ignores the donation → regular.
  */
 async function suggestBaseline(db, membershipId) {
   const s = await suggest(membershipId, db)
