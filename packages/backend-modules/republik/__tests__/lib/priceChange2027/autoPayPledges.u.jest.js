@@ -56,6 +56,7 @@ describe('classify', () => {
       /donation/,
     ],
     [{ baseline: { ...baseline, total: 22200 } }, /not the regular 24000/],
+    [{ autoPayNoticeSent: true }, /AutoPay notice with 240.– already sent/],
   ])('skips %o', (over, reason) => {
     expect(classify({ ...base, ...over })).toEqual({
       action: 'skip',

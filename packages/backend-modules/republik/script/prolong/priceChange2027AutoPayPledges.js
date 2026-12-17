@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Price change 2027 – legacy yearly memberships (ABO / ABO_GIVE_MONTHS)
+ * Price change 2027 – legacy yearly memberships (ABO; ABO_GIVE_MONTHS is not
+ * charged by AutoPay and renews via manual prolong)
  *
  * Inserts one new PROLONG pledge per regular AutoPay member: total 26000,
  * donation 0, SUCCESSFUL, payload.priceChange2027 marker, one pledge option
@@ -33,6 +34,11 @@
  * Renewals before 01.01.2027 are skipped – run plan/apply again in January
  * (their next renewal is then in December 2027).
  *
+ * DEADLINE: the AutoPay notice (membership_owner_autopay_notice) goes out 1–10
+ * days before the renewal and quotes the amount → apply by 21.12.2026 for the
+ * 01.01. renewals. Members whose notice already went out are skipped («AutoPay
+ * notice with 240.– already sent») and picked up by a run after their renewal.
+ *
  * USAGE (env of the API: DATABASE_URL, Stripe keys for the payment method lookup)
  *   node script/prolong/priceChange2027AutoPayPledges.js plan --opt-out users.csv
  *   node script/prolong/priceChange2027AutoPayPledges.js apply --plan <plan.json>
@@ -63,7 +69,10 @@ const {
 } = require('../../lib/priceChange2027/autoPayPledges')
 
 const NOTICE_MAIL_TYPE = 'price_change_2027_yearly_notice'
-const MEMBERSHIP_TYPES = ['ABO', 'ABO_GIVE_MONTHS']
+// only ABO is charged by AutoPay (lib/scheduler/owners.js charging job:
+// ABO / BENEFACTOR_ABO); ABO_GIVE_MONTHS renew via manual prolong
+const MEMBERSHIP_TYPES = ['ABO']
+const AUTOPAY_NOTICE = 'membership_owner_autopay_notice'
 const PLAN_KIND = 'price-change-2027-autopay-pledges-plan'
 const CONFIRM_APPLY = 'PREISE 2027 AUTOPAY PLEDGES'
 const CONFIRM_ROLLBACK = 'PREISE 2027 AUTOPAY PLEDGES ROLLBACK'
@@ -183,6 +192,13 @@ function loadPlan() {
 // ---------------------------------------------------------------- plan
 
 async function plan(pgdb) {
+  if (args.noOptOut) {
+    const db = await pgdb.queryOneField('SELECT current_database()')
+    if (!/(test|local|dev|ci)/i.test(db))
+      fail(
+        `--no-opt-out is only allowed on a local/test database (this is "${db}")`,
+      )
+  }
   let optOutIds = new Set()
   if (args.optOutFile) {
     try {
@@ -219,15 +235,26 @@ async function plan(pgdb) {
         WHERE ml.type = :type AND ml.status IN ('SENT', 'SCHEDULED')
      )
      SELECT m.id AS "membershipId", m."userId", m."autoPay", mt.name AS "membershipType",
-            (SELECT max(mp."endDate") FROM public."membershipPeriods" mp
-              WHERE mp."membershipId" = m.id) AS "endDate",
-            EXISTS (SELECT 1 FROM notified n WHERE n."userId" = m."userId") AS notified
+            e."endDate",
+            EXISTS (SELECT 1 FROM notified n WHERE n."userId" = m."userId") AS notified,
+            -- AutoPay notice (1–10 days ahead, quotes the amount) already sent for this renewal
+            EXISTS (SELECT 1 FROM public."mailLog" an
+                    WHERE an.type = :autopayNotice AND an."userId" = m."userId"
+                      AND an.status IN ('SENT', 'SCHEDULED')
+                      AND an."createdAt" >= e."endDate" - interval '14 days') AS "autoPayNoticeSent"
        FROM public.memberships m
        JOIN public."membershipTypes" mt ON mt.id = m."membershipTypeId"
+       CROSS JOIN LATERAL (SELECT max(mp."endDate") AS "endDate" FROM public."membershipPeriods" mp
+                            WHERE mp."membershipId" = m.id) e
       WHERE m.active = true AND m.renew = true AND mt.name::text = ANY(:types::text[])
       ORDER BY m."sequenceNumber"
       ${args.limit ? 'LIMIT :limit' : ''}`,
-    { type: NOTICE_MAIL_TYPE, types: MEMBERSHIP_TYPES, limit: args.limit },
+    {
+      type: NOTICE_MAIL_TYPE,
+      types: MEMBERSHIP_TYPES,
+      limit: args.limit,
+      autopayNotice: AUTOPAY_NOTICE,
+    },
   )
   console.log(
     `${sent} notice mails sent; ${
@@ -262,7 +289,20 @@ async function plan(pgdb) {
             optOut: optOutIds.has(c.userId),
             baseline,
             baselineMarked: isMarked(baselinePledge),
+            autoPayNoticeSent: c.autoPayNoticeSent,
           })
+      // the PROLONG template must resolve too (otherwise apply would fail)
+      let templateError
+      if (cls.action === 'prepare') {
+        const txn = await pgdb.transactionBegin()
+        try {
+          await prolongTemplate(txn, baseline)
+        } catch (e) {
+          templateError = e.message
+        } finally {
+          await txn.transactionRollback()
+        }
+      }
       if (++done % 500 === 0) console.log(`  … ${done}/${candidates.length}`)
       return {
         membershipId: c.membershipId,
@@ -270,8 +310,8 @@ async function plan(pgdb) {
         membershipType: c.membershipType,
         autoPayFlag: c.autoPay,
         endDate: iso(c.endDate),
-        action: cls.action,
-        reason: cls.reason,
+        action: templateError ? 'skip' : cls.action,
+        reason: templateError ? `template: ${templateError}` : cls.reason,
         baselinePledgeId: baseline ? baseline.pledgeId : '',
         baselineTotal: baseline ? baseline.total : '',
         companyId: baseline ? baseline.companyId : '',
@@ -287,7 +327,7 @@ async function plan(pgdb) {
     noticeMailType: NOTICE_MAIL_TYPE,
     noticeMailsSent: sent,
     optOut: args.optOutFile
-      ? { file: args.optOutFile, userIds: optOutIds.size }
+      ? { file: path.resolve(args.optOutFile), userIds: optOutIds.size }
       : null,
     limit: args.limit || null,
     entries,
@@ -321,8 +361,9 @@ async function prolongTemplate(txn, baseline) {
        FROM public."pledgeOptions" plo
        JOIN public."packageOptions" pko ON pko.id = plo."templateId"
        JOIN public.rewards r ON r.id = pko."rewardId" AND r.type = 'MembershipType'
-      WHERE plo."pledgeId" = :pledgeId AND plo.amount >= 1`,
-    { pledgeId: baseline.pledgeId },
+      WHERE plo."pledgeId" = :pledgeId AND plo.amount >= 1
+        AND (plo."membershipId" = :membershipId OR plo."membershipId" IS NULL)`,
+    { pledgeId: baseline.pledgeId, membershipId: baseline.membershipId },
   )
   if (rewardIds.length !== 1)
     throw new Error(
@@ -335,6 +376,11 @@ async function prolongTemplate(txn, baseline) {
   if (templates.length !== 1)
     throw new Error(
       `${templates.length} PROLONG options for reward ${rewardIds[0]}`,
+    )
+  // a pot option would count the payment as pot money (membershipPot.js)
+  if (templates[0].potPledgeOptionId || templates[0].accessGranted)
+    throw new Error(
+      `PROLONG option ${templates[0].id} is a pot / access-granted option`,
     )
   const membershipTypes = await txn.public.membershipTypes.find({
     rewardId: rewardIds[0],
@@ -386,9 +432,16 @@ async function prepareOne(pgdb, entry, optOutIds) {
       membership,
       endDate,
       notified: true, // from the plan
-      optOut: optOutIds.has(entry.userId),
+      optOut: optOutIds.has(membership.userId),
       baseline,
       baselineMarked: false,
+      autoPayNoticeSent: await txn.queryOneField(
+        `SELECT EXISTS (SELECT 1 FROM public."mailLog" an
+            WHERE an.type = :autopayNotice AND an."userId" = :userId
+              AND an.status IN ('SENT', 'SCHEDULED')
+              AND an."createdAt" >= :endDate::timestamptz - interval '14 days')`,
+        { autopayNotice: AUTOPAY_NOTICE, userId: membership.userId, endDate },
+      ),
     })
     if (
       cls.action !== 'prepare' ||
@@ -575,6 +628,9 @@ async function rollback(pgdb) {
       WHERE (p.payload -> '${MARKER}' ->> 'membershipId') = ANY(:ids::text[])`,
     { ids },
   )
+  const db = await pgdb.queryOneField('SELECT current_database()')
+  if (db !== p.database)
+    fail(`plan was made on database "${p.database}", this is "${db}"`)
   const deletable = pledges.filter((x) => !x.paid)
   console.log(
     `rollback: ${pledges.length} marked pledges for ${
@@ -587,11 +643,30 @@ async function rollback(pgdb) {
   await confirm(CONFIRM_ROLLBACK, pgdb)
   const txn = await pgdb.transactionBegin()
   try {
-    const pledgeIds = deletable.map((x) => x.id)
-    const opts = await txn.public.pledgeOptions.delete({ pledgeId: pledgeIds })
-    const pls = await txn.public.pledges.delete({ id: pledgeIds })
+    // re-checked inside the transaction (locked): a pledge AutoPay has paid
+    // or extended in the meantime is never deleted (payments and periods
+    // would be deleted by ON DELETE CASCADE)
+    const pledgeIds = await txn.queryOneColumn(
+      `SELECT p.id FROM public.pledges p
+        WHERE p.id = ANY(:ids::uuid[])
+          AND (p.payload ->> '${MARKER}') IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM public."pledgePayments" pp WHERE pp."pledgeId" = p.id)
+          AND NOT EXISTS (SELECT 1 FROM public."membershipPeriods" mp WHERE mp."pledgeId" = p.id)
+        FOR UPDATE`,
+      { ids: deletable.map((x) => x.id) },
+    )
+    const opts = pledgeIds.length
+      ? await txn.public.pledgeOptions.delete({ pledgeId: pledgeIds })
+      : 0
+    const pls = pledgeIds.length
+      ? await txn.public.pledges.delete({ id: pledgeIds })
+      : 0
     await txn.transactionCommit()
-    console.log(`deleted ${pls} pledges, ${opts} pledge options`)
+    console.log(
+      `deleted ${pls} pledges, ${opts} pledge options (${
+        deletable.length - pledgeIds.length
+      } paid in the meantime – kept)`,
+    )
   } catch (e) {
     await txn.transactionRollback()
     throw e

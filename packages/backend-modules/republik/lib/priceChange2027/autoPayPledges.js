@@ -26,6 +26,7 @@ const RENEWAL_FROM = new Date('2027-01-01T00:00:00+01:00')
  * @param {boolean} c.optOut               on the opt-out list (keeps 240.–)
  * @param {object|false|null} c.baseline   AutoPay.suggest() before the insert
  * @param {boolean} c.baselineMarked       baseline pledge already is a price change pledge
+ * @param {boolean} [c.autoPayNoticeSent]  AutoPay notice (with the old amount) already sent for this renewal
  */
 function classify({
   membership,
@@ -34,6 +35,7 @@ function classify({
   optOut,
   baseline,
   baselineMarked,
+  autoPayNoticeSent = false,
 }) {
   const skip = (reason) => ({ action: 'skip', reason })
   if (!endDate) return skip('no membership period')
@@ -50,6 +52,10 @@ function classify({
     return skip('AutoPay pledge belongs to another user')
   if (baseline.withDiscount) return skip('reduced (keeps its price)')
   if (baseline.withDonation) return skip('with donation (keeps its price)')
+  if (autoPayNoticeSent)
+    return skip(
+      'AutoPay notice with 240.– already sent for this renewal (next run after the renewal)',
+    )
   if (baseline.total !== OLD_TOTAL)
     return skip(
       `AutoPay total ${baseline.total} (not the regular ${OLD_TOTAL})`,
