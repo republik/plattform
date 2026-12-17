@@ -31,6 +31,8 @@ run({
   optOut: true,
   liveConfirmation: 'PREISE 2027 JAHRES-ABO LIVE',
   noticeMailType: 'price_change_2027_yearly_notice',
+  // the yearly notice only went to renewals from 01.01.2027
+  expectTransition: false,
 }).catch((e) => {
   console.error(e)
   process.exit(1)

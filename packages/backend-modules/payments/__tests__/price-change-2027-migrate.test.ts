@@ -2,6 +2,8 @@ import {
   classify,
   expectedDiscount,
   mapPool,
+  parseOptOutUserIds,
+  discountKey,
   RENEWAL_FROM,
   SubscriptionFacts,
   MigrationConfig,
@@ -136,5 +138,41 @@ describe('mapPool', () => {
     })
     expect(result).toEqual([2, 4, 6, 8, 10, 12])
     expect(max).toBe(2)
+  })
+})
+
+describe('parseOptOutUserIds', () => {
+  const U1 = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'
+  const U2 = '9b2c1a7e-1234-4abc-8def-0123456789ab'
+  it('reads the first column, with or without a header', () => {
+    expect(parseOptOutUserIds(`${U1}\n${U2}\n`)).toEqual([U1, U2])
+    expect(
+      parseOptOutUserIds(`userId,email\n${U1},a@b.ch\n"${U2}";x\n\n`),
+    ).toEqual([U1, U2])
+  })
+  it('dedupes and lowercases', () => {
+    expect(parseOptOutUserIds(`${U1.toUpperCase()}\n${U1}`)).toEqual([U1])
+  })
+  it('fails on a line without a user id (no silent drop)', () => {
+    expect(() =>
+      parseOptOutUserIds(`${U1}\nsomeone@example.ch\n${U2}`),
+    ).toThrow(/line 2/)
+    expect(() => parseOptOutUserIds(`email,userId\na@b.ch,${U1}`)).toThrow(
+      /line 2/,
+    )
+  })
+})
+
+describe('discountKey', () => {
+  it('is order-independent and changes when a discount is added', () => {
+    const a = { id: 'c1', name: null, discountId: 'di_1' }
+    const b = { id: 'c2', name: null, discountId: 'di_2' }
+    expect(discountKey({ coupons: [a, b] })).toBe(
+      discountKey({ coupons: [b, a] }),
+    )
+    expect(discountKey({ coupons: [a] })).not.toBe(
+      discountKey({ coupons: [a, b] }),
+    )
+    expect(discountKey({ coupons: [] })).toBe('')
   })
 })

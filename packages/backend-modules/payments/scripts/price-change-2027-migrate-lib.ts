@@ -69,6 +69,10 @@ export type MigrationConfig = {
   liveConfirmation: string
   // mailLog type of the price change notice: only notified members are migrated
   noticeMailType: string
+  // old price ids that must be found (e.g. the legacy plan id MONTHLY_ABO)
+  requiredOldPriceIds?: string[]
+  // the notice only covered renewals from 01.01.2027: warn on transition entries
+  expectTransition: boolean
 }
 
 // ---------------------------------------------------------------- classification (pure)
@@ -83,7 +87,12 @@ export type SubscriptionFacts = {
   metadata: Record<string, string>
   items: { id: string; priceId: string; currentPeriodEnd: number }[]
   // coupons attached to the subscription (subscription level)
-  coupons: { id: string; name: string | null; campaign?: string }[]
+  coupons: {
+    id: string
+    name: string | null
+    campaign?: string
+    discountId?: string
+  }[]
 }
 
 export type Classification =
@@ -158,6 +167,14 @@ export function expectedDiscount(
 
 // ---------------------------------------------------------------- stripe facts
 
+/** stable key of the subscription's discounts, to detect changes since the plan */
+export function discountKey(facts: Pick<SubscriptionFacts, 'coupons'>) {
+  return facts.coupons
+    .map((c) => `${c.discountId ?? ''}:${c.id}`)
+    .sort()
+    .join(' ')
+}
+
 function toFacts(sub: Stripe.Subscription): SubscriptionFacts {
   return {
     id: sub.id,
@@ -181,6 +198,7 @@ function toFacts(sub: Stripe.Subscription): SubscriptionFacts {
         id: d.coupon.id,
         name: d.coupon.name,
         campaign: d.coupon.metadata?.campaign,
+        discountId: d.id,
       })),
   }
 }
@@ -227,6 +245,18 @@ function parseArgs(config: MigrationConfig): Args {
     // test mode only: treat everyone as notified (no mailLog in the test DB)
     ignoreNotices: argv.includes('--ignore-notices'),
   }
+  if (
+    !Number.isInteger(args.concurrency) ||
+    args.concurrency < 1 ||
+    args.concurrency > 32
+  )
+    fail('--concurrency must be an integer between 1 and 32')
+  if (
+    args.limit !== undefined &&
+    (!Number.isInteger(args.limit) || args.limit < 1)
+  )
+    fail('--limit must be a positive integer')
+  if (!(args.maxPlanAgeHours > 0)) fail('--max-plan-age-hours must be > 0')
   if (args.ignoreNotices && args.live)
     fail('--ignore-notices is not allowed with --live')
   if (mode !== 'plan' && !args.plan) fail(`${mode} needs --plan <file>`)
@@ -374,6 +404,15 @@ async function resolvePrices(
   }
   if (oldPrices.length === 0)
     fail(`no old ${config.oldAmount} price on product ${product}`)
+  const missing = (config.requiredOldPriceIds ?? []).filter(
+    (id) => !oldPrices.some((p) => p.id === id),
+  )
+  if (missing.length > 0)
+    fail(
+      `old price(s) ${missing.join(', ')} not found among the ${
+        config.oldAmount
+      } prices of product ${product} – subscriptions on them would be missed`,
+    )
   return { newPrice, oldPrices }
 }
 
@@ -401,13 +440,51 @@ async function resolveTransitionCoupon(
   return coupon
 }
 
-function readOptOutUserIds(file: string): string[] {
+/**
+ * Opt-out file: one user id (uuid) per line in the first column, an optional
+ * header line. Any other line that doesn't parse aborts – a silently dropped
+ * row would raise the price for a member who opted out.
+ */
+export function parseOptOutUserIds(content: string): string[] {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  const ids = readFileSync(file, 'utf8')
+  const lines = content
+    .replace(/^\u{FEFF}/u, '')
     .split(/\r?\n/)
-    .map((line) => line.split(/[,;]/)[0].trim().replace(/^"|"$/g, ''))
-    .filter((v) => uuid.test(v))
+    .map((line, i) => ({ line, n: i + 1 }))
+    .filter(({ line }) => line.trim() !== '')
+  const ids: string[] = []
+  const unparsed: { line: string; n: number }[] = []
+  for (const l of lines) {
+    const v = l.line
+      .split(/[,;\t]/)[0]
+      .trim()
+      .replace(/^"|"$/g, '')
+    if (uuid.test(v)) ids.push(v.toLowerCase())
+    else unparsed.push(l)
+  }
+  const onlyHeader = unparsed.length === 1 && unparsed[0] === lines[0]
+  if (unparsed.length > 0 && !onlyHeader) {
+    const bad = unparsed.filter((u) => u !== lines[0])
+    throw new Error(
+      `opt-out file: ${
+        bad.length
+      } line(s) without a user id in the first column (line ${bad
+        .slice(0, 5)
+        .map((u) => u.n)
+        .join(', ')}) – fix the file`,
+    )
+  }
   return [...new Set(ids)]
+}
+
+function readOptOutUserIds(file: string): string[] {
+  try {
+    const ids = parseOptOutUserIds(readFileSync(file, 'utf8'))
+    console.log(`opt-out file ${file}: ${ids.length} distinct user ids`)
+    return ids
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e))
+  }
 }
 
 async function loadOptOutCustomers(config: MigrationConfig, file: string) {
@@ -519,6 +596,7 @@ type PlanEntry = {
   itemId?: string
   transition?: boolean
   coupons: string
+  discountKey: string
   previewSubtotal?: number
   previewDiscount?: number
   expectedNextInvoice?: number
@@ -566,14 +644,17 @@ async function plan(
   const full = () => args.limit !== undefined && subs.size >= args.limit
   for (const oldPrice of oldPrices) {
     if (full()) break
+    let n = 0
     for await (const sub of stripe.subscriptions.list({
       price: oldPrice.id,
       limit: 100,
       expand: ['data.discounts'],
     })) {
       subs.set(sub.id, guard(sub))
+      n++
       if (full()) break
     }
+    console.log(`  old price ${oldPrice.id}: ${n} subscriptions (not canceled)`)
   }
   console.log(
     `[${config.company}] ${subs.size} subscriptions on the old price – classifying and previewing`,
@@ -618,6 +699,7 @@ async function plan(
         nextRenewal: iso(c.nextRenewal),
         action: c.action,
         coupons: facts.coupons.map((x) => `${x.name ?? x.id}`).join(' | '),
+        discountKey: discountKey(facts),
       }
       if (c.action === 'skip') return { ...entry, reason: c.reason }
 
@@ -705,6 +787,12 @@ async function plan(
       config.newAmount
     })`,
   )
+  const unexpected = migrate.filter((e) => e.transition)
+  if (!config.expectTransition && unexpected.length > 0) {
+    console.log(
+      `\n  ⚠️  WARNING: ${unexpected.length} ${config.name} subscription(s) renew before 01.01.2027 and would get the transition coupon – the notice only covered renewals from 01.01.2027. Check them in the CSV (transition = true) before apply.\n`,
+    )
+  }
   console.log(`plan: ${files.jsonFile}\n      ${files.csvFile}`)
   console.log(`next: review the CSV, then run apply --plan ${files.jsonFile}`)
 }
@@ -720,6 +808,10 @@ function loadPlan(config: MigrationConfig, args: Args): Plan {
   }
   if (p.live !== args.live)
     fail(`plan was created with live=${p.live}, this run has live=${args.live}`)
+  if (p.entries.some((e) => typeof e.discountKey !== 'string'))
+    fail(
+      `${args.plan} was created by an older script version – create a new plan`,
+    )
   return p
 }
 
@@ -764,6 +856,7 @@ async function apply(
       action: '',
       reason: '',
       transition: false,
+      replacedCoupons: '',
     }
     try {
       const sub = guard(
@@ -789,6 +882,18 @@ async function apply(
           })`,
         }
       }
+      // a discount added or removed since the plan (voucher, promo code) was
+      // not previewed – and the transition coupon would replace it
+      if (discountKey(facts) !== entry.discountKey) {
+        return {
+          ...row,
+          action: 'skip',
+          reason: 'changed since plan (discounts)',
+        }
+      }
+      const replacedCoupons = c.transition
+        ? facts.coupons.map((x) => x.id).join(' ')
+        : ''
       // retries (maxNetworkRetries) get an idempotency key from the SDK
       guard(
         await stripe.subscriptions.update(sub.id, {
@@ -803,10 +908,21 @@ async function apply(
               .priceId,
             [`${MARKER}_transition`]: c.transition ? 'yes' : 'no',
             [`${MARKER}_at`]: new Date().toISOString(),
+            // coupons replaced by the transition coupon (for a rollback)
+            ...(replacedCoupons
+              ? {
+                  [`${MARKER}_replaced_coupons`]: replacedCoupons.slice(0, 500),
+                }
+              : {}),
           },
         }),
       )
-      return { ...row, action: 'migrated', transition: c.transition }
+      return {
+        ...row,
+        action: 'migrated',
+        transition: c.transition,
+        replacedCoupons,
+      }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       if (/livemode/.test(message)) throw e

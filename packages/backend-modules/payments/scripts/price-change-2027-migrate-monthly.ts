@@ -30,6 +30,9 @@ run({
   optOut: false,
   liveConfirmation: 'PREISE 2027 MONATS-ABO LIVE',
   noticeMailType: 'price_change_2027_monthly_notice',
+  // legacy MONTHLY_ABO subscriptions are on the price with the literal id MONTHLY_ABO
+  requiredOldPriceIds: ['MONTHLY_ABO'],
+  expectTransition: true,
 }).catch((e) => {
   console.error(e)
   process.exit(1)
