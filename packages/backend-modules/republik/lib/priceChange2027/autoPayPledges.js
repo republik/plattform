@@ -28,6 +28,7 @@ const IS_PRODUCTION = /^https:\/\/www\.republik\.ch\/?$/.test(
   process.env.FRONTEND_BASE_URL || '',
 )
 const KIND_NEW_PRICE = 'autopay-price'
+// = republik-crowdfundings/lib/priceChange2027KeepPrice.js
 const KIND_KEEP_PRICE = 'keep-price'
 
 /**

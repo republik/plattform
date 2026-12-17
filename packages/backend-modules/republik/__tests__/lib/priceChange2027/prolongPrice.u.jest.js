@@ -21,10 +21,9 @@ describe('autoSwitchDue', () => {
 })
 
 describe('alertDue', () => {
-  it('only in the 10 minutes after the window', () => {
+  it('only in the 5 minutes after the window (one run)', () => {
     expect(alertDue(new Date('2027-01-01T12:00:00+01:00'))).toBe(false)
     expect(alertDue(new Date('2027-01-01T12:05:00+01:00'))).toBe(true)
-    expect(alertDue(new Date('2027-01-01T12:10:00+01:00'))).toBe(true)
-    expect(alertDue(new Date('2027-01-01T12:10:01+01:00'))).toBe(false)
+    expect(alertDue(new Date('2027-01-01T12:05:01+01:00'))).toBe(false)
   })
 })

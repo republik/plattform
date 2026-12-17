@@ -1,52 +1,29 @@
 #!/usr/bin/env node
 /**
- * Price change 2027 – legacy yearly memberships (ABO; ABO_GIVE_MONTHS is not
- * charged by AutoPay and renews via manual prolong)
+ * Price change 2027 – legacy yearly ABO (AutoPay charges the latest pledge's total)
  *
- * Inserts one new PROLONG pledge per regular AutoPay member: total 26000,
- * donation 0, SUCCESSFUL, payload.priceChange2027 marker, one pledge option
- * linked to the membership. No payment, no membership periods – the current
- * period stays as it is. AutoPay (lib/AutoPay.js suggest) charges the total of
- * the latest SUCCESSFUL pledge, so the next renewal charges 260.– and attaches
- * payment + period to the new pledge; later renewals reuse it.
+ * Inserts one marked PROLONG pledge per membership (payload.priceChange2027,
+ * one option linked to the membership, no payment, no periods):
+ *   prepare  regular 240.–, got the notice, renews from 01.01.2027 → 26000
+ *   keep     opt-out with regular 240.– (any date, card or not) → 24000;
+ *            manual prolong then also shows 240.–
+ *            (republik-crowdfundings/lib/priceChange2027KeepPrice.js)
+ * Reduced and donation members keep their pledge. Unpaid marked pledges are
+ * hidden in User.pledges and not counted in CrowdfundingStatus.money.
  *
- * Only: active + renewing, period end from 01.01.2027, got the yearly notice
- * (mailLog price_change_2027_yearly_notice, by email/user id), not on the
- * opt-out list, AutoPay currently charges the regular 240.– (pledge donation 0)
- * for the membership owner. Reduced and donation keep their pledge.
+ *   plan      read-only (suggest runs in a rolled-back transaction)
+ *   apply     --plan <file>: per membership one transaction, re-check, insert,
+ *             AutoPay/latest pledge must use the new pledge, else rollback
+ *   verify    --plan <file>
+ *   rollback  --plan <file>: deletes marked pledges without payment/periods
+ *             (not while the AutoPay charging job runs)
  *
- * Opt-out (regular 240.–, any renewal date, card or not): a marked pledge
- * kind 'keep-price' with 24000 → AutoPay keeps 240.–, manual prolong shows
- * 240.– (republik-crowdfundings/lib/priceChange2027KeepPrice.js).
+ * Deadline: AutoPay notice goes out 1–10 days before renewal → apply by 21.12.
+ * Prepare skips renewals before 01.01.2027 and members whose AutoPay notice
+ * (240.–) is already sent → run again in January.
  *
- * The marked pledge is hidden from the member's pledge list until it is paid
- * (User.pledges) and not counted in CrowdfundingStatus.money; analytics.pledges
- * has a price_change_2027 column.
- *
- * STEPS (JSON + CSV into --out, default ~/price-change-2027-migration)
- *   plan      read-only: selection + AutoPay.suggest per membership (inside a
- *             transaction that is always rolled back – suggest may refresh the
- *             payment method cache and reads Stripe payment methods)
- *   apply     --plan <file>: per membership one transaction: re-check, insert,
- *             AutoPay.suggest must then return the new pledge with 26000 (keep:
- *             24000) and unchanged periods – otherwise rollback. Idempotent.
- *   verify    --plan <file>: prepare → AutoPay 26000, keep → latest pledge 24000
- *   rollback  --plan <file>: deletes marked pledges WITHOUT payment of the
- *             planned memberships (pledge options + pledge)
- *
- * Renewals before 01.01.2027 are skipped – run plan/apply again in January
- * (their next renewal is then in December 2027).
- *
- * DEADLINE: the AutoPay notice (membership_owner_autopay_notice) goes out 1–10
- * days before the renewal and quotes the amount → apply by 21.12.2026 for the
- * 01.01. renewals. Members whose notice already went out are skipped («AutoPay
- * notice with 240.– already sent») and picked up by a run after their renewal.
- *
- * USAGE (env of the API: DATABASE_URL, Stripe keys for the payment method lookup)
  *   node script/prolong/priceChange2027AutoPayPledges.js plan --opt-out users.csv
- *   node script/prolong/priceChange2027AutoPayPledges.js apply --plan <plan.json>
- *   node script/prolong/priceChange2027AutoPayPledges.js verify --plan <plan.json>
- *   node script/prolong/priceChange2027AutoPayPledges.js rollback --plan <plan.json>
+ *   … apply|verify|rollback --plan <plan.json>
  *   options: --out <dir>, --concurrency 4, --limit <n>, --max-plan-age-hours 24,
  *            --no-opt-out, --ignore-notices (not on production)
  *
@@ -126,10 +103,6 @@ if (
   fail('--limit must be a positive integer')
 if (!(args.maxPlanAgeHours > 0)) fail('--max-plan-age-hours must be > 0')
 if (mode !== 'plan' && !args.plan) fail(`${mode} needs --plan <file>`)
-if (mode === 'plan' && !args.optOutFile && !args.noOptOut)
-  fail(
-    'plan needs --opt-out <users.csv> (or --no-opt-out on a local/test database)',
-  )
 
 // ---------------------------------------------------------------- helpers
 
@@ -181,10 +154,10 @@ async function confirm(phrase, pgdb) {
 }
 
 // AutoPay.suggest inside a transaction that is always rolled back
-async function suggestReadOnly(pgdb, membershipId) {
+async function suggestReadOnly(pgdb, membershipId, fn) {
   const txn = await pgdb.transactionBegin()
   try {
-    return await suggest(membershipId, txn)
+    return fn ? await fn(txn, membershipId) : await suggest(membershipId, txn)
   } finally {
     await txn.transactionRollback()
   }
@@ -224,9 +197,23 @@ async function latestPledge(db, membershipId) {
     companyId: pkg.companyId,
     // several options: AutoPay charges the PROLONG option price (regular)
     total: options > 1 ? OLD_TOTAL : pledge.total,
-    withDiscount: pledge.donation < 0,
-    withDonation: pledge.donation > 0,
+    withDiscount: options === 1 && pledge.donation < 0,
+    withDonation: options === 1 && pledge.donation > 0,
   }
+}
+
+/**
+ * AutoPay.suggest result; pledge with several options: AutoPay charges the
+ * option price and ignores the donation → regular.
+ */
+async function suggestBaseline(db, membershipId) {
+  const s = await suggest(membershipId, db)
+  if (!s) return s
+  const options = await db.public.pledgeOptions.count({
+    pledgeId: s.pledgeId,
+    'amount >=': 1,
+  })
+  return options > 1 ? { ...s, withDiscount: false, withDonation: false } : s
 }
 
 function loadPlan() {
@@ -318,7 +305,7 @@ async function plan(pgdb) {
       try {
         baseline = optOut
           ? await latestPledge(pgdb, c.membershipId)
-          : await suggestReadOnly(pgdb, c.membershipId)
+          : await suggestReadOnly(pgdb, c.membershipId, suggestBaseline)
         if (baseline)
           baselinePledge = await pgdb.public.pledges.findOne({
             id: baseline.pledgeId,
@@ -461,7 +448,7 @@ async function prepareOne(pgdb, entry, optOutIds) {
       id: entry.membershipId,
     })
     const optOut = optOutIds.has(membership.userId)
-    const suggestBefore = await suggest(entry.membershipId, txn)
+    const suggestBefore = await suggestBaseline(txn, entry.membershipId)
     const baseline = optOut
       ? await latestPledge(txn, entry.membershipId)
       : suggestBefore
@@ -669,7 +656,7 @@ async function verify(pgdb) {
           return {
             ...r,
             action: 'not prepared',
-            reason: `AutoPay pledge ${s.pledgeId}`,
+            reason: `${keep ? 'latest' : 'AutoPay'} pledge ${s.pledgeId}`,
           }
         if (s.total !== expected)
           return { ...r, action: 'mismatch', reason: 'total' }

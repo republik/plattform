@@ -1,12 +1,9 @@
 /**
  * Price change 2027 – manual prolong (legacy ABO): PROLONG option 240.– → 260.–
  *
- * Switched automatically by the API job 'price-change-2027:prolong-price'
- * (apps/api/workers/priceChange2027.js, every 5 minutes) right after
- * 01.01.2027 00:00 Europe/Zurich. The job only acts inside a short window,
- * so a manual rollback afterwards (script/prolong/priceChange2027ProlongPrice.js)
- * is not undone by it. Existing pledges keep their own price
- * (pledgeOptions.price).
+ * API job price-change-2027:prolong-price (apps/api/workers/priceChange2027.js,
+ * every 5 min) switches 01.01.2027 00:00–12:00 Europe/Zurich, warns at 12:05 if
+ * not switched. Existing pledges keep pledgeOptions.price.
  */
 const { OLD_TOTAL, NEW_TOTAL, RENEWAL_FROM } = require('./autoPayPledges')
 
@@ -18,7 +15,7 @@ const SWITCH_UNTIL = new Date('2027-01-01T12:00:00+01:00')
 function alertDue(now) {
   return (
     now > SWITCH_UNTIL &&
-    now <= new Date(SWITCH_UNTIL.getTime() + 10 * 60 * 1000)
+    now <= new Date(SWITCH_UNTIL.getTime() + 5 * 60 * 1000)
   )
 }
 

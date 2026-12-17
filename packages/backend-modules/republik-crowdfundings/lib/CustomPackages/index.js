@@ -11,6 +11,8 @@ const {
 const { getPeriodEndingLast, getLastEndDate } = require('../utils')
 const rules = require('./rules')
 const {
+  OLD_PRICE,
+  NEW_PRICE,
   keepPriceMembershipIds,
   keepPrice,
 } = require('../priceChange2027KeepPrice')
@@ -248,7 +250,10 @@ const evaluate = async ({
         ? latestPeriod.pledge.total
         : packageOption.price
 
-    if (suggestedPrice !== packageOption.price) {
+    // price change 2027: a last pledge at 240.– is the old price, not a reduction
+    const isOldPrice =
+      suggestedPrice === OLD_PRICE && packageOption.price === NEW_PRICE
+    if (suggestedPrice !== packageOption.price && !isOldPrice) {
       payload.suggestedPrice = suggestedPrice
     }
 

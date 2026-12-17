@@ -20,8 +20,8 @@ module.exports = {
           cf.id = :crowdfundingId
       WHERE
         pl.status = 'SUCCESSFUL' AND
-        -- price change 2027: AutoPay price pledges are not new money
-        -- (scripts/prolong/priceChange2027AutoPayPledges.js)
+        -- price change 2027: marked pledges are not new money
+        -- (republik/script/prolong/priceChange2027AutoPayPledges.js)
         (pl.payload ->> 'priceChange2027') IS NULL
     `,
         {

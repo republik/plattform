@@ -31,6 +31,7 @@ const {
   RENEWAL_FROM,
 } = require('../../lib/priceChange2027/autoPayPledges')
 const {
+  autoSwitchDue,
   listProlongOptions,
   switchProlongPrice,
 } = require('../../lib/priceChange2027/prolongPrice')
@@ -134,6 +135,10 @@ async function apply(pgdb) {
 }
 
 async function rollback(pgdb) {
+  if (autoSwitchDue(new Date()))
+    fail(
+      'the job switches back until 01.01.2027 12:00 – unschedule price-change-2027:prolong-price first',
+    )
   let ids
   if (resultFile) {
     const r = JSON.parse(fs.readFileSync(resultFile, 'utf8'))

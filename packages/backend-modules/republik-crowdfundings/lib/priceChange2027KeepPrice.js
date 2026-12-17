@@ -5,17 +5,21 @@
  */
 const OLD_PRICE = 24000
 const NEW_PRICE = 26000
+const KIND_KEEP_PRICE = 'keep-price'
 
 /** ids of the given memberships that keep 240.– */
 async function keepPriceMembershipIds(pgdb, membershipIds) {
   if (!membershipIds.length) return new Set()
+  // via pledgeOptions."membershipId" (indexed), not the payload
   const ids = await pgdb.queryOneColumn(
-    `SELECT DISTINCT p.payload -> 'priceChange2027' ->> 'membershipId'
-       FROM public.pledges p
-      WHERE p.status = 'SUCCESSFUL'
-        AND p.payload -> 'priceChange2027' ->> 'kind' = 'keep-price'
-        AND p.payload -> 'priceChange2027' ->> 'membershipId' = ANY(:ids::text[])`,
-    { ids: membershipIds },
+    `SELECT DISTINCT plo."membershipId"::text
+       FROM public."pledgeOptions" plo
+       JOIN public.pledges p ON p.id = plo."pledgeId"
+      WHERE plo."membershipId" = ANY(:ids::uuid[])
+        AND p.status = 'SUCCESSFUL'
+        AND p.payload -> 'priceChange2027' ->> 'kind' = :kind
+        AND p.payload -> 'priceChange2027' ->> 'membershipId' = plo."membershipId"::text`,
+    { ids: membershipIds, kind: KIND_KEEP_PRICE },
   )
   return new Set(ids)
 }
