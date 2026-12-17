@@ -148,7 +148,15 @@ const suggest = async (membershipId, pgdb) => {
       graceEndDate: addInterval(endDate, membership.graceInterval),
       prolongedEndDate: getLastEndDate(prolongOption.additionalPeriods),
       additionalPeriods: prolongOption.additionalPeriods,
-      total: pledgeOptions.length > 1 ? prolongOption.price : pledge.total,
+      // several items: the price the membership item was bought at (price
+      // change 2027: members without notice keep 240.–; notified members get
+      // a new single-item pledge with 260.–)
+      total:
+        pledgeOptions.length > 1
+          ? membershipPledgeOption.price > 0
+            ? membershipPledgeOption.price
+            : prolongOption.price
+          : pledge.total,
       defaultPrice: prolongOption.price,
       withDiscount: pledge.donation < 0,
       withDonation: pledge.donation > 0,

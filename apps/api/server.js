@@ -103,6 +103,9 @@ const mail = require('@orbiting/backend-modules-republik-crowdfundings/lib/Mail'
 const { Queue, GlobalQueue } = require('@orbiting/backend-modules-job-queue')
 const { CockpitWorker } = require('./workers/cockpit')
 const {
+  PriceChange2027ProlongPriceWorker,
+} = require('./workers/priceChange2027')
+const {
   PublishNotificationWorker,
 } = require('@orbiting/backend-modules-sanity')
 const {
@@ -134,6 +137,7 @@ function setupQueue(context, monitorQueueState = undefined) {
     SyncMailchimpUpdateWorker,
     SyncMailchimpEndedWorker,
     CockpitWorker,
+    PriceChange2027ProlongPriceWorker,
     SanityReadingPositionRefreshWorker,
     SanityNext7DaysFeedRefreshWorker,
     SanityNext20DaysCommentsFeedRefreshWorker,
@@ -408,6 +412,9 @@ const runOnce = async () => {
       'cockpit:refresh',
       '*/120 * * * *', // cron for every 120 minutes
     )
+    // price change 2027: switches the manual prolong price right after
+    // 01.01.2027 00:00 (does nothing outside that window; remove in Feb 2027)
+    await queue.schedule('price-change-2027:prolong-price', '*/5 * * * *')
     // Drop the persisted schedules of the removed Publikator next-reads workers
     // (safe to delete once this has run in every environment).
     await queue.unschedule('next_reads:reading_position')
