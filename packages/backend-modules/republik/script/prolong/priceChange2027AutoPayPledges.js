@@ -1,0 +1,623 @@
+#!/usr/bin/env node
+/**
+ * Price change 2027 – legacy yearly memberships (ABO / ABO_GIVE_MONTHS)
+ *
+ * Inserts one new PROLONG pledge per regular AutoPay member: total 26000,
+ * donation 0, SUCCESSFUL, payload.priceChange2027 marker, one pledge option
+ * linked to the membership. No payment, no membership periods – the current
+ * period stays as it is. AutoPay (lib/AutoPay.js suggest) charges the total of
+ * the latest SUCCESSFUL pledge, so the next renewal charges 260.– and attaches
+ * payment + period to the new pledge; later renewals reuse it.
+ *
+ * Only: active + renewing, period end from 01.01.2027, got the yearly notice
+ * (mailLog price_change_2027_yearly_notice, by email/user id), not on the
+ * opt-out list, AutoPay currently charges the regular 240.– (pledge donation 0)
+ * for the membership owner. Everyone else keeps their pledge (reduced,
+ * donation, opt-out keep their price).
+ *
+ * The marked pledge is hidden from the member's pledge list until it is paid
+ * (User.pledges) and not counted in CrowdfundingStatus.money; analytics.pledges
+ * has a price_change_2027 column.
+ *
+ * STEPS (JSON + CSV into --out, default ~/price-change-2027-migration)
+ *   plan      read-only: selection + AutoPay.suggest per membership (inside a
+ *             transaction that is always rolled back – suggest may refresh the
+ *             payment method cache and reads Stripe payment methods)
+ *   apply     --plan <file>: per membership one transaction: re-check, insert,
+ *             AutoPay.suggest must then return the new pledge with 26000 and
+ *             unchanged periods – otherwise rollback. Idempotent (marker).
+ *   verify    --plan <file>: AutoPay.suggest per prepared membership → 26000
+ *   rollback  --plan <file>: deletes marked pledges WITHOUT payment of the
+ *             planned memberships (pledge options + pledge)
+ *
+ * Renewals before 01.01.2027 are skipped – run plan/apply again in January
+ * (their next renewal is then in December 2027).
+ *
+ * USAGE (env of the API: DATABASE_URL, Stripe keys for the payment method lookup)
+ *   node script/prolong/priceChange2027AutoPayPledges.js plan --opt-out users.csv
+ *   node script/prolong/priceChange2027AutoPayPledges.js apply --plan <plan.json>
+ *   node script/prolong/priceChange2027AutoPayPledges.js verify --plan <plan.json>
+ *   node script/prolong/priceChange2027AutoPayPledges.js rollback --plan <plan.json>
+ *   options: --out <dir>, --concurrency 4, --limit <n>, --max-plan-age-hours 24,
+ *            --no-opt-out (only for a local/test database)
+ *
+ * Production runs are done by a person only (never by an AI agent).
+ */
+require('@orbiting/backend-modules-env').config()
+const PgDb = require('@orbiting/backend-modules-base/lib/PgDb')
+const Promise = require('bluebird')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const readline = require('readline/promises')
+
+const {
+  suggest,
+} = require('@orbiting/backend-modules-republik-crowdfundings/lib/AutoPay')
+const {
+  MARKER,
+  NEW_TOTAL,
+  classify,
+  checkAfterInsert,
+  parseOptOutUserIds,
+} = require('../../lib/priceChange2027/autoPayPledges')
+
+const NOTICE_MAIL_TYPE = 'price_change_2027_yearly_notice'
+const MEMBERSHIP_TYPES = ['ABO', 'ABO_GIVE_MONTHS']
+const PLAN_KIND = 'price-change-2027-autopay-pledges-plan'
+const CONFIRM_APPLY = 'PREISE 2027 AUTOPAY PLEDGES'
+const CONFIRM_ROLLBACK = 'PREISE 2027 AUTOPAY PLEDGES ROLLBACK'
+
+// ---------------------------------------------------------------- cli
+
+const argv = process.argv.slice(2)
+const option = (name) => {
+  const i = argv.indexOf(name)
+  return i >= 0 ? argv[i + 1] : undefined
+}
+const fail = (message) => {
+  console.error(message)
+  process.exit(1)
+}
+const mode = argv[0]
+if (!['plan', 'apply', 'verify', 'rollback'].includes(mode)) {
+  fail(
+    'Usage: priceChange2027AutoPayPledges.js plan|apply|verify|rollback [--plan file] [--opt-out users.csv | --no-opt-out] [--out dir] [--concurrency 4] [--limit n]',
+  )
+}
+const args = {
+  out:
+    option('--out') || path.join(os.homedir(), 'price-change-2027-migration'),
+  plan: option('--plan'),
+  optOutFile: option('--opt-out'),
+  noOptOut: argv.includes('--no-opt-out'),
+  concurrency: Number(option('--concurrency') || 4),
+  limit: option('--limit') ? Number(option('--limit')) : undefined,
+  maxPlanAgeHours: Number(option('--max-plan-age-hours') || 24),
+}
+if (
+  !Number.isInteger(args.concurrency) ||
+  args.concurrency < 1 ||
+  args.concurrency > 8
+)
+  fail('--concurrency must be an integer between 1 and 8')
+if (
+  args.limit !== undefined &&
+  (!Number.isInteger(args.limit) || args.limit < 1)
+)
+  fail('--limit must be a positive integer')
+if (!(args.maxPlanAgeHours > 0)) fail('--max-plan-age-hours must be > 0')
+if (mode !== 'plan' && !args.plan) fail(`${mode} needs --plan <file>`)
+if (mode === 'plan' && !args.optOutFile && !args.noOptOut)
+  fail(
+    'plan needs --opt-out <users.csv> (or --no-opt-out on a local/test database)',
+  )
+
+// ---------------------------------------------------------------- helpers
+
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
+const iso = (d) => (d ? new Date(d).toISOString() : '')
+
+function writeOutputs(base, json, rows) {
+  fs.mkdirSync(args.out, { recursive: true })
+  const jsonFile = path.join(args.out, `${base}.json`)
+  const csvFile = path.join(args.out, `${base}.csv`)
+  fs.writeFileSync(jsonFile, JSON.stringify(json, null, 2))
+  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))]
+  const esc = (v) => {
+    const s = v === undefined || v === null ? '' : String(v)
+    const safe = /^[=+\-@]/.test(s) ? `'${s}` : s
+    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
+  }
+  fs.writeFileSync(
+    csvFile,
+    [
+      cols.join(','),
+      ...rows.map((r) => cols.map((c) => esc(r[c])).join(',')),
+    ].join('\n') + '\n',
+  )
+  return { jsonFile, csvFile }
+}
+
+function summarize(rows) {
+  const counts = new Map()
+  for (const r of rows) {
+    const key = r.reason ? `${r.action} – ${r.reason}` : r.action
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  for (const [key, n] of [...counts].sort((a, b) => b[1] - a[1]))
+    console.log(`  ${String(n).padStart(6)}  ${key}`)
+}
+
+async function confirm(phrase, pgdb) {
+  const db = await pgdb.queryOneField('SELECT current_database()')
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  })
+  const answer = await rl.question(
+    `Database "${db}". This CHANGES pledges.\nType "${phrase}" to continue: `,
+  )
+  rl.close()
+  if (answer.trim() !== phrase) fail('Not confirmed – aborting.')
+}
+
+// AutoPay.suggest inside a transaction that is always rolled back
+async function suggestReadOnly(pgdb, membershipId) {
+  const txn = await pgdb.transactionBegin()
+  try {
+    return await suggest(membershipId, txn)
+  } finally {
+    await txn.transactionRollback()
+  }
+}
+
+const isMarked = (pledge) => !!pledge?.payload?.[MARKER]
+
+function loadPlan() {
+  const p = JSON.parse(fs.readFileSync(args.plan, 'utf8'))
+  if (p.kind !== PLAN_KIND) fail(`${args.plan} is not an AutoPay pledge plan`)
+  return p
+}
+
+// ---------------------------------------------------------------- plan
+
+async function plan(pgdb) {
+  let optOutIds = new Set()
+  if (args.optOutFile) {
+    try {
+      const { ids, header } = parseOptOutUserIds(
+        fs.readFileSync(args.optOutFile, 'utf8'),
+      )
+      if (ids.length === 0)
+        fail(`opt-out file ${args.optOutFile} contains no user ids`)
+      optOutIds = new Set(ids)
+      console.log(
+        `opt-out file: ${ids.length} user ids${
+          header ? ` (header skipped: ${header.slice(0, 80)})` : ''
+        }`,
+      )
+    } catch (e) {
+      fail(e.message)
+    }
+  }
+
+  const sent = await pgdb.queryOneField(
+    `SELECT count(*)::int FROM public."mailLog" WHERE type = :type AND status IN ('SENT', 'SCHEDULED')`,
+    { type: NOTICE_MAIL_TYPE },
+  )
+  if (!sent && !args.noOptOut)
+    fail(`no sent ${NOTICE_MAIL_TYPE} mails in mailLog – wrong database?`)
+
+  // the notice script logs by email ("userId" is NULL) → match by email or user id
+  const candidates = await pgdb.query(
+    `WITH notified AS (
+       SELECT DISTINCT COALESCE(u1.id, u2.id) AS "userId"
+         FROM public."mailLog" ml
+         LEFT JOIN public.users u1 ON u1.id = ml."userId"
+         LEFT JOIN public.users u2 ON lower(u2.email) = lower(ml.email)
+        WHERE ml.type = :type AND ml.status IN ('SENT', 'SCHEDULED')
+     )
+     SELECT m.id AS "membershipId", m."userId", m."autoPay", mt.name AS "membershipType",
+            (SELECT max(mp."endDate") FROM public."membershipPeriods" mp
+              WHERE mp."membershipId" = m.id) AS "endDate",
+            EXISTS (SELECT 1 FROM notified n WHERE n."userId" = m."userId") AS notified
+       FROM public.memberships m
+       JOIN public."membershipTypes" mt ON mt.id = m."membershipTypeId"
+      WHERE m.active = true AND m.renew = true AND mt.name::text = ANY(:types::text[])
+      ORDER BY m."sequenceNumber"
+      ${args.limit ? 'LIMIT :limit' : ''}`,
+    { type: NOTICE_MAIL_TYPE, types: MEMBERSHIP_TYPES, limit: args.limit },
+  )
+  console.log(
+    `${sent} notice mails sent; ${
+      candidates.length
+    } active, renewing ${MEMBERSHIP_TYPES.join(
+      '/',
+    )} memberships – asking AutoPay.suggest`,
+  )
+
+  let done = 0
+  const entries = await Promise.map(
+    candidates,
+    async (c) => {
+      let baseline = null
+      let baselinePledge = null
+      let error
+      try {
+        baseline = await suggestReadOnly(pgdb, c.membershipId)
+        if (baseline)
+          baselinePledge = await pgdb.public.pledges.findOne({
+            id: baseline.pledgeId,
+          })
+      } catch (e) {
+        error = e.message
+      }
+      const cls = error
+        ? { action: 'skip', reason: `suggest failed: ${error}` }
+        : classify({
+            membership: c,
+            endDate: c.endDate,
+            notified: c.notified,
+            optOut: optOutIds.has(c.userId),
+            baseline,
+            baselineMarked: isMarked(baselinePledge),
+          })
+      if (++done % 500 === 0) console.log(`  … ${done}/${candidates.length}`)
+      return {
+        membershipId: c.membershipId,
+        userId: c.userId,
+        membershipType: c.membershipType,
+        autoPayFlag: c.autoPay,
+        endDate: iso(c.endDate),
+        action: cls.action,
+        reason: cls.reason,
+        baselinePledgeId: baseline ? baseline.pledgeId : '',
+        baselineTotal: baseline ? baseline.total : '',
+        companyId: baseline ? baseline.companyId : '',
+      }
+    },
+    { concurrency: args.concurrency },
+  )
+
+  const result = {
+    kind: PLAN_KIND,
+    createdAt: new Date().toISOString(),
+    database: await pgdb.queryOneField('SELECT current_database()'),
+    noticeMailType: NOTICE_MAIL_TYPE,
+    noticeMailsSent: sent,
+    optOut: args.optOutFile
+      ? { file: args.optOutFile, userIds: optOutIds.size }
+      : null,
+    limit: args.limit || null,
+    entries,
+  }
+  const files = writeOutputs(`autopay-pledges-plan-${stamp()}`, result, entries)
+  console.log(`plan: ${entries.length} memberships`)
+  summarize(entries)
+  const prepare = entries.filter((e) => e.action === 'prepare')
+  console.log(
+    `  → prepare ${prepare.length} (AutoPay flag on: ${
+      prepare.filter((e) => e.autoPayFlag).length
+    }, off: ${prepare.filter((e) => !e.autoPayFlag).length})`,
+  )
+  console.log(`plan: ${files.jsonFile}\n      ${files.csvFile}`)
+  console.log(`next: review the CSV, then apply --plan ${files.jsonFile}`)
+}
+
+// ---------------------------------------------------------------- apply
+
+async function prolongTemplate(txn, baseline) {
+  const pkgs = await txn.public.packages.find({
+    name: 'PROLONG',
+    companyId: baseline.companyId,
+  })
+  if (pkgs.length !== 1)
+    throw new Error(
+      `${pkgs.length} PROLONG packages for company ${baseline.companyId}`,
+    )
+  const rewardIds = await txn.queryOneColumn(
+    `SELECT DISTINCT pko."rewardId"
+       FROM public."pledgeOptions" plo
+       JOIN public."packageOptions" pko ON pko.id = plo."templateId"
+       JOIN public.rewards r ON r.id = pko."rewardId" AND r.type = 'MembershipType'
+      WHERE plo."pledgeId" = :pledgeId AND plo.amount >= 1`,
+    { pledgeId: baseline.pledgeId },
+  )
+  if (rewardIds.length !== 1)
+    throw new Error(
+      `${rewardIds.length} membership rewards on the AutoPay pledge`,
+    )
+  const templates = await txn.public.packageOptions.find({
+    packageId: pkgs[0].id,
+    rewardId: rewardIds[0],
+  })
+  if (templates.length !== 1)
+    throw new Error(
+      `${templates.length} PROLONG options for reward ${rewardIds[0]}`,
+    )
+  const membershipTypes = await txn.public.membershipTypes.find({
+    rewardId: rewardIds[0],
+  })
+  const periods = [...new Set(membershipTypes.map((mt) => mt.defaultPeriods))]
+  if (periods.length !== 1)
+    throw new Error(
+      `no unique membership type default periods for reward ${rewardIds[0]}`,
+    )
+  const membershipType = { defaultPeriods: periods[0] }
+  return { package_: pkgs[0], template: templates[0], membershipType }
+}
+
+async function prepareOne(pgdb, entry, optOutIds) {
+  const row = {
+    membershipId: entry.membershipId,
+    userId: entry.userId,
+    action: '',
+    reason: '',
+    pledgeId: '',
+  }
+  const txn = await pgdb.transactionBegin()
+  try {
+    // serialize with other runs of this script for the same membership
+    await txn.query(
+      'SELECT id FROM public.memberships WHERE id = :id FOR UPDATE',
+      { id: entry.membershipId },
+    )
+    const membership = await txn.public.memberships.findOne({
+      id: entry.membershipId,
+    })
+    const baseline = await suggest(entry.membershipId, txn)
+    const baselinePledge =
+      baseline && (await txn.public.pledges.findOne({ id: baseline.pledgeId }))
+    const endDate = await txn.queryOneField(
+      'SELECT max("endDate") FROM public."membershipPeriods" WHERE "membershipId" = :id',
+      { id: entry.membershipId },
+    )
+    if (isMarked(baselinePledge)) {
+      await txn.transactionRollback()
+      return {
+        ...row,
+        action: 'skip',
+        reason: 'already prepared',
+        pledgeId: baselinePledge.id,
+      }
+    }
+    const cls = classify({
+      membership,
+      endDate,
+      notified: true, // from the plan
+      optOut: optOutIds.has(entry.userId),
+      baseline,
+      baselineMarked: false,
+    })
+    if (
+      cls.action !== 'prepare' ||
+      !membership.active ||
+      !membership.renew ||
+      baseline.pledgeId !== entry.baselinePledgeId
+    ) {
+      await txn.transactionRollback()
+      return {
+        ...row,
+        action: 'skip',
+        reason: `changed since plan (${
+          cls.reason ||
+          (baseline.pledgeId !== entry.baselinePledgeId
+            ? 'other pledge'
+            : 'membership not active/renewing')
+        })`,
+      }
+    }
+
+    const { package_, template, membershipType } = await prolongTemplate(
+      txn,
+      baseline,
+    )
+    const now = new Date()
+    const pledge = await txn.public.pledges.insertAndGet({
+      userId: membership.userId,
+      packageId: package_.id,
+      total: NEW_TOTAL,
+      donation: 0,
+      status: 'SUCCESSFUL',
+      sendConfirmMail: false,
+      payload: {
+        [MARKER]: {
+          kind: 'autopay-price',
+          membershipId: membership.id,
+          previousPledgeId: baseline.pledgeId,
+          previousTotal: baseline.total,
+          createdAt: now.toISOString(),
+        },
+      },
+    })
+    await txn.public.pledgeOptions.insert({
+      pledgeId: pledge.id,
+      templateId: template.id,
+      membershipId: membership.id,
+      amount: 1,
+      periods: membershipType.defaultPeriods,
+      price: NEW_TOTAL,
+      total: NEW_TOTAL,
+      vat: template.vat,
+      potPledgeOptionId: template.potPledgeOptionId,
+      accessGranted: template.accessGranted,
+    })
+
+    const after = await suggest(entry.membershipId, txn)
+    const problems = checkAfterInsert({
+      membership,
+      baseline,
+      after,
+      newPledgeId: pledge.id,
+    })
+    if (problems.length > 0) {
+      await txn.transactionRollback()
+      return {
+        ...row,
+        action: 'error',
+        reason: `rolled back: ${problems.join('; ')}`,
+      }
+    }
+    await txn.transactionCommit()
+    return { ...row, action: 'prepared', pledgeId: pledge.id }
+  } catch (e) {
+    await txn.transactionRollback().catch(() => {})
+    return { ...row, action: 'error', reason: e.message }
+  }
+}
+
+async function apply(pgdb) {
+  const p = loadPlan()
+  const ageHours = (Date.now() - Date.parse(p.createdAt)) / 3_600_000
+  if (ageHours > args.maxPlanAgeHours)
+    fail(
+      `plan is ${ageHours.toFixed(1)} h old (max ${
+        args.maxPlanAgeHours
+      }) – create a new plan`,
+    )
+  const db = await pgdb.queryOneField('SELECT current_database()')
+  if (db !== p.database)
+    fail(`plan was made on database "${p.database}", this is "${db}"`)
+  // the opt-out file is read again: a member added since the plan is still skipped
+  let optOutIds = new Set()
+  if (p.optOut)
+    optOutIds = new Set(
+      parseOptOutUserIds(fs.readFileSync(p.optOut.file, 'utf8')).ids,
+    )
+
+  const todo = p.entries.filter((e) => e.action === 'prepare')
+  console.log(`apply: ${todo.length} memberships from ${args.plan}`)
+  await confirm(CONFIRM_APPLY, pgdb)
+
+  const base = `autopay-pledges-apply-${stamp()}`
+  fs.mkdirSync(args.out, { recursive: true })
+  const progressFile = path.join(args.out, `${base}.progress.jsonl`)
+  console.log(`progress: ${progressFile}`)
+  let done = 0
+  const rows = await Promise.map(
+    todo,
+    async (entry) => {
+      const r = await prepareOne(pgdb, entry, optOutIds)
+      fs.appendFileSync(progressFile, JSON.stringify(r) + '\n')
+      if (++done % 500 === 0) console.log(`  … ${done}/${todo.length}`)
+      return r
+    },
+    { concurrency: args.concurrency },
+  )
+  const files = writeOutputs(base, { plan: args.plan, rows }, rows)
+  console.log('apply done')
+  summarize(rows)
+  console.log(`result: ${files.csvFile}\nnext: verify --plan ${args.plan}`)
+}
+
+// ---------------------------------------------------------------- verify
+
+async function verify(pgdb) {
+  const p = loadPlan()
+  const todo = p.entries.filter((e) => e.action === 'prepare')
+  console.log(`verify: ${todo.length} planned memberships`)
+  const rows = await Promise.map(
+    todo,
+    async (entry) => {
+      const row = {
+        membershipId: entry.membershipId,
+        userId: entry.userId,
+        action: 'ok',
+        reason: '',
+        total: '',
+      }
+      try {
+        const s = await suggestReadOnly(pgdb, entry.membershipId)
+        if (!s)
+          return { ...row, action: 'mismatch', reason: 'no AutoPay suggestion' }
+        const pledge = await pgdb.public.pledges.findOne({ id: s.pledgeId })
+        const paid = await pgdb.public.pledgePayments.count({
+          pledgeId: s.pledgeId,
+        })
+        const r = { ...row, total: s.total, paid: paid > 0 }
+        if (!isMarked(pledge))
+          return {
+            ...r,
+            action: 'not prepared',
+            reason: `AutoPay pledge ${s.pledgeId}`,
+          }
+        if (s.total !== NEW_TOTAL)
+          return { ...r, action: 'mismatch', reason: 'total' }
+        return r
+      } catch (e) {
+        return { ...row, action: 'error', reason: e.message }
+      }
+    },
+    { concurrency: args.concurrency },
+  )
+  const files = writeOutputs(
+    `autopay-pledges-verify-${stamp()}`,
+    { plan: args.plan, rows },
+    rows,
+  )
+  console.log('verify done')
+  summarize(rows)
+  console.log(`result: ${files.csvFile}`)
+}
+
+// ---------------------------------------------------------------- rollback
+
+async function rollback(pgdb) {
+  const p = loadPlan()
+  const ids = p.entries
+    .filter((e) => e.action === 'prepare')
+    .map((e) => e.membershipId)
+  const pledges = await pgdb.query(
+    `SELECT p.id, p.payload -> '${MARKER}' ->> 'membershipId' AS "membershipId",
+            EXISTS (SELECT 1 FROM public."pledgePayments" pp WHERE pp."pledgeId" = p.id) AS paid
+       FROM public.pledges p
+      WHERE (p.payload -> '${MARKER}' ->> 'membershipId') = ANY(:ids::text[])`,
+    { ids },
+  )
+  const deletable = pledges.filter((x) => !x.paid)
+  console.log(
+    `rollback: ${pledges.length} marked pledges for ${
+      ids.length
+    } planned memberships, ${deletable.length} without payment (deleted), ${
+      pledges.length - deletable.length
+    } paid (kept)`,
+  )
+  if (deletable.length === 0) return
+  await confirm(CONFIRM_ROLLBACK, pgdb)
+  const txn = await pgdb.transactionBegin()
+  try {
+    const pledgeIds = deletable.map((x) => x.id)
+    const opts = await txn.public.pledgeOptions.delete({ pledgeId: pledgeIds })
+    const pls = await txn.public.pledges.delete({ id: pledgeIds })
+    await txn.transactionCommit()
+    console.log(`deleted ${pls} pledges, ${opts} pledge options`)
+  } catch (e) {
+    await txn.transactionRollback()
+    throw e
+  }
+  writeOutputs(
+    `autopay-pledges-rollback-${stamp()}`,
+    { plan: args.plan, pledges },
+    pledges,
+  )
+}
+
+// ---------------------------------------------------------------- run
+
+PgDb.connect()
+  .then(async (pgdb) => {
+    try {
+      if (mode === 'plan') await plan(pgdb)
+      if (mode === 'apply') await apply(pgdb)
+      if (mode === 'verify') await verify(pgdb)
+      if (mode === 'rollback') await rollback(pgdb)
+    } finally {
+      await pgdb.close()
+    }
+  })
+  .then(() => process.exit(0))
+  .catch((e) => {
+    console.error(e)
+    process.exit(1)
+  })

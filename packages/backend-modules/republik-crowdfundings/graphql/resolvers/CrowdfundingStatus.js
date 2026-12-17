@@ -19,7 +19,10 @@ module.exports = {
           pa."crowdfundingId" = cf.id AND
           cf.id = :crowdfundingId
       WHERE
-        pl.status = 'SUCCESSFUL'
+        pl.status = 'SUCCESSFUL' AND
+        -- price change 2027: AutoPay price pledges are not new money
+        -- (scripts/prolong/priceChange2027AutoPayPledges.js)
+        (pl.payload ->> 'priceChange2027') IS NULL
     `,
         {
           crowdfundingId: crowdfunding.id,
@@ -111,6 +114,7 @@ module.exports = {
         ON pa."crowdfundingId" = cf.id
       WHERE
         pl.status = 'SUCCESSFUL' AND
+        (pl.payload ->> 'priceChange2027') IS NULL AND
         cf.id = :crowdfundingId
     `,
         {

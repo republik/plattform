@@ -1,0 +1,141 @@
+/**
+ * Price change 2027 – legacy yearly memberships (AutoPay)
+ *
+ * AutoPay charges `pledge.total` of the latest SUCCESSFUL pledge linked to the
+ * membership (lib/AutoPay.js suggest). To move a regular member from 240.– to
+ * 260.– we insert a new PROLONG pledge (total 26000, donation 0, SUCCESSFUL)
+ * with one option linked to the membership – no payment, no periods. The next
+ * AutoPay renewal charges 260.– and attaches payment + period to that pledge;
+ * every later renewal reuses it.
+ *
+ * Pure selection rules (tested). The script lives in
+ * script/prolong/priceChange2027AutoPayPledges.js
+ */
+
+const MARKER = 'priceChange2027'
+const OLD_TOTAL = 24000
+const NEW_TOTAL = 26000
+// renewals from this instant pay the new price (01.01.2027 00:00 Europe/Zurich)
+const RENEWAL_FROM = new Date('2027-01-01T00:00:00+01:00')
+
+/**
+ * @param {object} c
+ * @param {{ userId: string }} c.membership
+ * @param {Date|string|null} c.endDate     end of the current (latest) period
+ * @param {boolean} c.notified             got the yearly price change notice
+ * @param {boolean} c.optOut               on the opt-out list (keeps 240.–)
+ * @param {object|false|null} c.baseline   AutoPay.suggest() before the insert
+ * @param {boolean} c.baselineMarked       baseline pledge already is a price change pledge
+ */
+function classify({
+  membership,
+  endDate,
+  notified,
+  optOut,
+  baseline,
+  baselineMarked,
+}) {
+  const skip = (reason) => ({ action: 'skip', reason })
+  if (!endDate) return skip('no membership period')
+  if (new Date(endDate) < RENEWAL_FROM)
+    return skip(
+      'renews before 01.01.2027 (keeps 240.– now, next run in January)',
+    )
+  if (optOut) return skip('opt-out (keeps 240.–)')
+  if (!notified) return skip('no notice sent')
+  if (!baseline)
+    return skip('no AutoPay suggestion (no card / not prolongable)')
+  if (baselineMarked) return skip('already prepared')
+  if (baseline.userId !== membership.userId)
+    return skip('AutoPay pledge belongs to another user')
+  if (baseline.withDiscount) return skip('reduced (keeps its price)')
+  if (baseline.withDonation) return skip('with donation (keeps its price)')
+  if (baseline.total !== OLD_TOTAL)
+    return skip(
+      `AutoPay total ${baseline.total} (not the regular ${OLD_TOTAL})`,
+    )
+  return { action: 'prepare' }
+}
+
+/** checks AutoPay.suggest() after the insert, returns a list of problems */
+function checkAfterInsert({ membership, baseline, after, newPledgeId }) {
+  const problems = []
+  if (!after) return ['no AutoPay suggestion after insert']
+  if (after.pledgeId !== newPledgeId)
+    problems.push('AutoPay does not use the new pledge')
+  if (after.total !== NEW_TOTAL) problems.push(`AutoPay total ${after.total}`)
+  if (after.userId !== membership.userId) problems.push('AutoPay user changed')
+  if (after.withDiscount || after.withDonation)
+    problems.push('discount/donation flag set')
+  if (
+    new Date(after.endDate).getTime() !== new Date(baseline.endDate).getTime()
+  )
+    problems.push('period end changed')
+  if (
+    JSON.stringify(
+      (after.additionalPeriods || []).map((p) => [
+        String(p.beginDate),
+        String(p.endDate),
+      ]),
+    ) !==
+    JSON.stringify(
+      (baseline.additionalPeriods || []).map((p) => [
+        String(p.beginDate),
+        String(p.endDate),
+      ]),
+    )
+  )
+    problems.push('next period changed')
+  return problems
+}
+
+/**
+ * Opt-out file: one user id (uuid) per line in the first column, an optional
+ * header line. Any other line aborts (same rules as the Stripe migration in
+ * payments/scripts/price-change-2027-migrate-lib.ts parseOptOutUserIds).
+ */
+function parseOptOutUserIds(content) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const lines = content
+    .replace(/^\u{FEFF}/u, '')
+    .split(/\r?\n/)
+    .map((line, i) => ({ line, n: i + 1 }))
+    .filter(({ line }) => line.trim() !== '')
+  const ids = []
+  const unparsed = []
+  for (const l of lines) {
+    const v = l.line
+      .split(/[,;\t]/)[0]
+      .trim()
+      .replace(/^"|"$/g, '')
+    if (uuid.test(v)) ids.push(v.toLowerCase())
+    else unparsed.push(l)
+  }
+  const header =
+    unparsed.length === 1 &&
+    unparsed[0] === lines[0] &&
+    !/[0-9a-f]{6,}/i.test(lines[0].line)
+      ? lines[0].line
+      : null
+  if (unparsed.length > 0 && header === null) {
+    throw new Error(
+      `opt-out file: ${
+        unparsed.length
+      } line(s) without a user id in the first column (line ${unparsed
+        .slice(0, 5)
+        .map((u) => u.n)
+        .join(', ')}) – fix the file`,
+    )
+  }
+  return { ids: [...new Set(ids)], header }
+}
+
+module.exports = {
+  MARKER,
+  OLD_TOTAL,
+  NEW_TOTAL,
+  RENEWAL_FROM,
+  classify,
+  checkAfterInsert,
+  parseOptOutUserIds,
+}

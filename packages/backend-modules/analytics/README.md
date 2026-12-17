@@ -65,6 +65,10 @@ All timestamps are truncated to the hour (see «Timestamps truncated to the hour
 
 All enum columns are cast to `text` and all columns renamed to snake_case, so Metabase doesn't need quoting.
 
+### `analytics-pledges-price-change-2027`
+
+Adds the column `price_change_2027` (boolean, at the end) to `analytics.pledges`. It is `true` for the PROLONG pledges inserted for the price change 2027 (`payload.priceChange2027`, script `packages/backend-modules/republik/script/prolong/priceChange2027AutoPayPledges.js`). These pledges have status `SUCCESSFUL` and a total of 260.– **before** anything is paid: AutoPay links the payment at the member's next renewal. So when you sum pledge totals, exclude them (`NOT price_change_2027`) or only count pledges with a row in `pledge_payments`. Sums over `payments` are not affected.
+
 ## How personal data is protected
 
 ### 1. Access only through the views

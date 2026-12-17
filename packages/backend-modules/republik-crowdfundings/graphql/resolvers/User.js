@@ -215,9 +215,17 @@ module.exports = {
     if (
       Roles.userIsMeOrInRoles(user, me, ['admin', 'supporter', 'accountant'])
     ) {
-      return pgdb.public.pledges.find(
+      // price change 2027: an AutoPay price pledge is shown once it is paid
+      // (scripts/prolong/priceChange2027AutoPayPledges.js)
+      return pgdb.query(
+        `SELECT p.* FROM pledges p
+          WHERE p."userId" = :userId
+            AND (
+              (p.payload ->> 'priceChange2027') IS NULL OR
+              EXISTS (SELECT 1 FROM "pledgePayments" pp WHERE pp."pledgeId" = p.id)
+            )
+          ORDER BY p."createdAt" DESC`,
         { userId: user.id },
-        { orderBy: ['createdAt desc'] },
       )
     }
     return []
