@@ -140,6 +140,7 @@ const getNulledColumnsForUsers = async (pgdb) => {
       column_name
     FROM information_schema.columns
     WHERE
+      table_schema = 'public' AND
       table_name = 'users' AND
       is_nullable = 'YES'
   `,
