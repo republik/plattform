@@ -1,7 +1,4 @@
-const {
-  autoSwitchDue,
-  alertDue,
-} = require('../../../lib/priceChange2027/prolongPrice')
+const { autoSwitchDue } = require('../../../lib/priceChange2027/prolongPrice')
 
 describe('autoSwitchDue', () => {
   const at = (s) => new Date(s)
@@ -17,13 +14,5 @@ describe('autoSwitchDue', () => {
   it('not afterwards (a manual rollback stays)', () => {
     expect(autoSwitchDue(at('2027-01-01T12:00:01+01:00'))).toBe(false)
     expect(autoSwitchDue(at('2027-02-01T00:00:00+01:00'))).toBe(false)
-  })
-})
-
-describe('alertDue', () => {
-  it('only in the 5 minutes after the window (one run)', () => {
-    expect(alertDue(new Date('2027-01-01T12:00:00+01:00'))).toBe(false)
-    expect(alertDue(new Date('2027-01-01T12:05:00+01:00'))).toBe(true)
-    expect(alertDue(new Date('2027-01-01T12:05:01+01:00'))).toBe(false)
   })
 })

@@ -2,22 +2,14 @@
  * Price change 2027 – manual prolong (legacy ABO): PROLONG option 240.– → 260.–
  *
  * API job price-change-2027:prolong-price (apps/api/workers/priceChange2027.js,
- * every 5 min) switches 01.01.2027 00:00–12:00 Europe/Zurich, warns at 12:05 if
- * not switched. Existing pledges keep pledgeOptions.price.
+ * every 5 min) switches 01.01.2027 00:00–12:00 Europe/Zurich.
+ * Existing pledges keep pledgeOptions.price.
  */
 const { OLD_TOTAL, NEW_TOTAL, RENEWAL_FROM } = require('./autoPayPledges')
 
 const MEMBERSHIP_TYPE = 'ABO'
 // the job switches only until then (retries for a few hours after midnight)
 const SWITCH_UNTIL = new Date('2027-01-01T12:00:00+01:00')
-
-/** pure: right after the window – warn if the switch did not happen */
-function alertDue(now) {
-  return (
-    now > SWITCH_UNTIL &&
-    now <= new Date(SWITCH_UNTIL.getTime() + 5 * 60 * 1000)
-  )
-}
 
 /** pure: may the automatic job switch now? */
 function autoSwitchDue(now) {
@@ -77,19 +69,8 @@ async function switchProlongPrice(pgdb) {
   }
 }
 
-/** target options still at 24000 */
-async function countUnswitched(pgdb) {
-  return pgdb.queryOneField(
-    `SELECT count(*)::int FROM public."packageOptions"
-      WHERE price = :oldPrice AND id IN (${TARGET_OPTIONS_SQL})`,
-    { oldPrice: OLD_TOTAL, membershipType: MEMBERSHIP_TYPE },
-  )
-}
-
 module.exports = {
   autoSwitchDue,
-  alertDue,
-  countUnswitched,
   listProlongOptions,
   switchProlongPrice,
 }

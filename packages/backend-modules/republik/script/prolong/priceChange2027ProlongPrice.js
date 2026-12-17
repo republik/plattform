@@ -3,7 +3,7 @@
  * Price change 2027 – manual prolong (legacy ABO): PROLONG option 240.– → 260.–
  *
  * Switched automatically by the API job price-change-2027:prolong-price
- * (01.01.2027 00:00–12:00, Slack IT monitor; warning if not switched).
+ * (01.01.2027 00:00–12:00, Slack IT monitor).
  * This script: check / fallback / rollback.
  *
  *   plan      read-only; → marks the options the job switches

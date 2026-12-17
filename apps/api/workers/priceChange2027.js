@@ -2,8 +2,6 @@ const { BaseWorker } = require('@orbiting/backend-modules-job-queue')
 const { publish } = require('@orbiting/backend-modules-slack')
 const {
   autoSwitchDue,
-  alertDue,
-  countUnswitched,
   switchProlongPrice,
 } = require('@orbiting/backend-modules-republik/lib/priceChange2027/prolongPrice')
 
@@ -21,16 +19,7 @@ class PriceChange2027ProlongPriceWorker extends BaseWorker {
   }
 
   async perform() {
-    const now = new Date()
-    if (alertDue(now)) {
-      const left = await countUnswitched(this.context.pgdb)
-      if (left > 0)
-        await this.notify(
-          `:warning: Preise 2027: ${left} PROLONG ABO option(s) still at 240.– – run script/prolong/priceChange2027ProlongPrice.js apply`,
-        )
-      return
-    }
-    if (!autoSwitchDue(now)) return
+    if (!autoSwitchDue(new Date())) return
     const ids = await switchProlongPrice(this.context.pgdb)
     if (ids.length === 0) return
     const message = `Preise 2027: PROLONG ABO option(s) ${ids.join(
