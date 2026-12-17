@@ -37,7 +37,7 @@ AutoPay notices for renewals on 01.01. go out from 22.12. 00:00.
 ```
 heroku run --app api-republik-ch bash
 S=packages/backend-modules/republik/script/prolong
-export ZENDESK_SUBDOMAIN=republik
+export ZENDESK_SUBDOMAIN=<subdomain>   # <subdomain>.zendesk.com
 read -rs ZENDESK_OAUTH_TOKEN && export ZENDESK_OAUTH_TOKEN   # not echoed
 
 node $S/priceChange2027ZendeskOptOuts.js
