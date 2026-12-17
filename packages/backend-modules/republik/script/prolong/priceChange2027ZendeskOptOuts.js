@@ -1,29 +1,15 @@
 #!/usr/bin/env node
 /**
- * Price change 2027: opt-out list from Zendesk.
+ * Price change 2027: opt-out e-mails from Zendesk (run locally, no database).
  *
- * Downloads tickets tagged preis / preiswunsch (Zendesk tags
- * have no spaces), maps the requester e-mails to user ids (read-only SELECT)
- * and writes into --out (default ~/price-change-2027-migration):
- *   optout-user-ids-<ts>.txt  one user id per line → --opt-out for the
- *                             AutoPay and Stripe scripts
- *   optouts-<ts>.csv          userId, email, legacyAbo, tickets (review)
- *   missing-<ts>.csv          e-mails without a user + tickets without e-mail
+ * Tickets tagged preis / preiswunsch → requester e-mails, one per line, unique,
+ * lowercase on stdout. Progress and tickets without e-mail on stderr (exit 3).
+ * Then on Heroku: priceChange2027OptOutUserIds.js (e-mail → user id).
  *
- * The requester e-mail may differ from the account e-mail: check missing.
- * Files contain personal data (mode 600), delete when done.
+ * Env: ZENDESK_SUBDOMAIN and ZENDESK_OAUTH_TOKEN (or ZENDESK_EMAIL + ZENDESK_API_TOKEN)
  *
- * Env: DATABASE_URL, ZENDESK_SUBDOMAIN and ZENDESK_OAUTH_TOKEN
- *      (or ZENDESK_EMAIL + ZENDESK_API_TOKEN)
- *
- *   node script/prolong/priceChange2027ZendeskOptOuts.js [--tag x ...] [--status s ...] [--out dir]
+ *   node script/prolong/priceChange2027ZendeskOptOuts.js [--tag x ...] [--status s ...] > emails.txt
  */
-require('@orbiting/backend-modules-env').config()
-const PgDb = require('@orbiting/backend-modules-base/lib/PgDb')
-const fs = require('fs')
-const os = require('os')
-const path = require('path')
-
 const {
   ZENDESK_SUBDOMAIN,
   ZENDESK_EMAIL,
@@ -40,8 +26,7 @@ const option = (name) =>
   )
 const tags = option('tag').length ? option('tag') : ['preis', 'preiswunsch']
 const statuses = option('status')
-const outDir =
-  option('out')[0] || path.join(os.homedir(), 'price-change-2027-migration')
+const log = (...a) => console.error(...a)
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const baseUrl = () => `https://${ZENDESK_SUBDOMAIN}.zendesk.com`
@@ -65,7 +50,7 @@ const get = async (url) => {
         response.status === 429
           ? Number(response.headers.get('retry-after') || 10)
           : attempt * 2
-      console.log(`  Zendesk ${response.status}, waiting ${wait}s ...`)
+      log(`  Zendesk ${response.status}, waiting ${wait}s ...`)
       await sleep(wait * 1000)
       continue
     }
@@ -96,7 +81,7 @@ const searchTickets = async () => {
       }
       url = page.meta && page.meta.has_more ? page.links.next : null
     }
-    console.log(`  tag "${tag}": ${n} ticket(s)`)
+    log(`  tag "${tag}": ${n} ticket(s)`)
   }
   return [...tickets.values()]
 }
@@ -114,127 +99,43 @@ const fetchUsers = async (ids) => {
   return users
 }
 
-// CSV cell; no formula injection
-const cell = (v) => {
-  let s = String(v ?? '')
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
-  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
-const csv = (header, rows) =>
-  [header, ...rows].map((r) => r.map(cell).join(',')).join('\n') + '\n'
-
 async function main() {
   const required = ZENDESK_OAUTH_TOKEN
-    ? ['ZENDESK_SUBDOMAIN', 'DATABASE_URL']
-    : [
-        'ZENDESK_SUBDOMAIN',
-        'ZENDESK_EMAIL',
-        'ZENDESK_API_TOKEN',
-        'DATABASE_URL',
-      ]
+    ? ['ZENDESK_SUBDOMAIN']
+    : ['ZENDESK_SUBDOMAIN', 'ZENDESK_EMAIL', 'ZENDESK_API_TOKEN']
   const missingEnv = required.filter((name) => !process.env[name])
   if (missingEnv.length) {
-    console.error(`missing environment variable(s): ${missingEnv.join(', ')}`)
+    log(`missing environment variable(s): ${missingEnv.join(', ')}`)
     return 2
   }
 
-  console.log(`Zendesk ${ZENDESK_SUBDOMAIN}, tags ${tags.join(', ')} ...`)
+  log(`Zendesk ${ZENDESK_SUBDOMAIN}, tags ${tags.join(', ')} ...`)
   const tickets = await searchTickets()
   const requesters = await fetchUsers([
     ...new Set(tickets.map((t) => t.requester_id).filter(Boolean)),
   ])
-
-  // e-mail → ticket ids / tags
-  const byEmail = new Map()
+  const emails = new Set()
   const withoutEmail = []
   for (const t of tickets) {
     const email = requesters.get(t.requester_id)?.email?.trim().toLowerCase()
-    if (!email) {
-      withoutEmail.push(t)
-      continue
-    }
-    const e = byEmail.get(email) || { tickets: [], tags: new Set() }
-    e.tickets.push(t.id)
-    t.tags.filter((tag) => tags.includes(tag)).forEach((tag) => e.tags.add(tag))
-    byEmail.set(email, e)
+    if (email) emails.add(email)
+    else withoutEmail.push(t.id)
   }
-
-  const pgdb = await PgDb.connect()
-  let users
-  try {
-    users = await pgdb.query(
-      `SELECT u.id, lower(u.email) AS email,
-              EXISTS (SELECT 1 FROM public.memberships m
-                        JOIN public."membershipTypes" mt ON mt.id = m."membershipTypeId"
-                       WHERE m."userId" = u.id AND m.active
-                         AND mt.name IN ('ABO', 'ABO_GIVE_MONTHS')) AS "legacyAbo"
-         FROM public.users u
-        WHERE lower(u.email) = ANY(:emails::text[])`,
-      { emails: [...byEmail.keys()] },
-    )
-  } finally {
-    await pgdb.close()
-  }
-  const userByEmail = new Map(users.map((u) => [u.email, u]))
-
-  const found = []
-  const missing = []
-  for (const [email, e] of [...byEmail.entries()].sort()) {
-    const u = userByEmail.get(email)
-    const ticketIds = e.tickets.join(' ')
-    if (u) found.push([u.id, email, u.legacyAbo ? 'yes' : 'no', ticketIds])
-    else
-      missing.push([
-        email,
-        'no user with this e-mail',
-        ticketIds,
-        [...e.tags].join(' '),
-      ])
-  }
-  for (const t of withoutEmail)
-    missing.push([
-      '',
-      'ticket without requester e-mail',
-      t.id,
-      t.tags.join(' '),
-    ])
-
-  process.umask(0o077)
-  fs.mkdirSync(outDir, { recursive: true, mode: 0o700 })
-  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-  const idsFile = path.join(outDir, `optout-user-ids-${ts}.txt`)
-  const csvFile = path.join(outDir, `optouts-${ts}.csv`)
-  const missingFile = path.join(outDir, `missing-${ts}.csv`)
-  fs.writeFileSync(
-    idsFile,
-    [...new Set(found.map((r) => r[0]))].join('\n') + '\n',
+  process.stdout.write(
+    [...emails]
+      .sort()
+      .map((e) => e + '\n')
+      .join(''),
   )
-  fs.writeFileSync(
-    csvFile,
-    csv(['userId', 'email', 'legacyAbo', 'tickets'], found),
-  )
-  fs.writeFileSync(
-    missingFile,
-    csv(['email', 'problem', 'tickets', 'tags'], missing),
-  )
-
-  console.log(
-    `\n${tickets.length} ticket(s), ${byEmail.size} e-mail(s): ${
-      found.length
-    } user(s) (legacy ABO: ${found.filter((r) => r[2] === 'yes').length}), ${
-      missing.length
-    } missing`,
-  )
-  console.log(
-    `user ids: ${idsFile}\nreview:   ${csvFile}\nmissing:  ${missingFile}`,
-  )
-  console.log('Contains personal data, delete when done.')
-  return missing.length ? 3 : 0
+  log(`${tickets.length} ticket(s), ${emails.size} e-mail(s)`)
+  if (withoutEmail.length)
+    log(`tickets without requester e-mail: ${withoutEmail.join(', ')}`)
+  return withoutEmail.length ? 3 : 0
 }
 
 main()
   .then((code) => process.exit(code))
   .catch((e) => {
-    console.error(e.message)
+    log(e.message)
     process.exit(1)
   })

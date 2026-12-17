@@ -12,8 +12,9 @@ renewals from **01.01.2027 00:00 Europe/Zurich**.
 
 ## Rules on Heroku
 
-- A one-off dyno loses its files on exit. Run **Zendesk → plan → apply →
-  verify in one `heroku run bash` session**, from a stable connection.
+- A one-off dyno loses its files on exit. Run **plan → apply → verify in
+  one `heroku run bash` session**, from a stable connection. Zendesk runs
+  locally.
 - If the session is lost mid-apply: nothing breaks (one transaction per
   membership). Start a new session and run all steps again; done memberships
   are skipped.
@@ -34,17 +35,24 @@ renewals from **01.01.2027 00:00 Europe/Zurich**.
 
 AutoPay notices for renewals on 01.01. go out from 22.12. 00:00.
 
+Opt-out list (locally, files stay on your machine):
+
+```
+S=packages/backend-modules/republik/script/prolong
+ZENDESK_SUBDOMAIN=<subdomain> ZENDESK_OAUTH_TOKEN=… node $S/priceChange2027ZendeskOptOuts.js > emails.txt
+heroku run --app api-republik-ch --no-tty -x -- node $S/priceChange2027OptOutUserIds.js < emails.txt > optout-user-ids.txt
+```
+
+`missing <e-mail>` lines (exit 3): find the account by hand, add its user id
+to `optout-user-ids.txt`. If such lines end up in the file, plan refuses it.
+
+Pledges (one session):
+
 ```
 heroku run --app api-republik-ch bash
 S=packages/backend-modules/republik/script/prolong
-export ZENDESK_SUBDOMAIN=<subdomain>   # <subdomain>.zendesk.com
-read -rs ZENDESK_OAUTH_TOKEN && export ZENDESK_OAUTH_TOKEN   # not echoed
-
-node $S/priceChange2027ZendeskOptOuts.js
-cat ~/price-change-2027-migration/missing-*.csv   # resolve by hand, add ids:
-# cat >> ~/price-change-2027-migration/optout-user-ids-<ts>.txt   (Ctrl-D)
-
-node $S/priceChange2027AutoPayPledges.js plan --opt-out ~/price-change-2027-migration/optout-user-ids-<ts>.txt
+cat > ~/optout-user-ids.txt        # paste the ids, then Ctrl-D
+node $S/priceChange2027AutoPayPledges.js plan --opt-out ~/optout-user-ids.txt
 node $S/priceChange2027AutoPayPledges.js apply  --plan ~/price-change-2027-migration/autopay-pledges-plan-<ts>.json
 node $S/priceChange2027AutoPayPledges.js verify --plan ~/price-change-2027-migration/autopay-pledges-plan-<ts>.json
 ```
@@ -56,7 +64,7 @@ Test first with `plan --limit 200` (shows the runtime).
 
 ## 2. Late opt-outs
 
-Run step 1 again with a new Zendesk export. An unpaid 260.– pledge of a new
+Run step 1 again with a new opt-out list. An unpaid 260.– pledge of a new
 opt-out is replaced by the 240.– pledge. Paid ones stay (refund 20.– by hand).
 
 ## 3. 01.01.2027 ~00:15
