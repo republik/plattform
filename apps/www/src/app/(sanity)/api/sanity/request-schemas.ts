@@ -65,40 +65,11 @@ export const latestAudioArticlesQuerySchema = z
  * Generic 400 for public callers. Validation details are only included in
  * development: no caller reads them, and they would just help probing.
  */
-function badRequest(error: z.ZodError): Response {
+export function badRequest(error: z.ZodError): Response {
   return NextResponse.json(
     process.env.NODE_ENV === 'production'
       ? { error: 'invalid request' }
       : { error: 'invalid request', issues: error.flatten() },
     { status: 400 },
   )
-}
-
-/**
- * Parses and validates a JSON request body. Returns the parsed data, or a
- * 400 `Response` to return as-is.
- */
-export async function parseJsonBody<T extends z.ZodTypeAny>(
-  req: Request,
-  schema: T,
-): Promise<z.output<T> | Response> {
-  let body: unknown
-  try {
-    body = await req.json()
-  } catch {
-    return NextResponse.json({ error: 'invalid request body' }, { status: 400 })
-  }
-
-  const result = schema.safeParse(body)
-  return result.success ? result.data : badRequest(result.error)
-}
-
-/** Like `parseJsonBody`, for a request's query string. */
-export function parseSearchParams<T extends z.ZodTypeAny>(
-  req: Request,
-  schema: T,
-): z.output<T> | Response {
-  const params = Object.fromEntries(new URL(req.url).searchParams)
-  const result = schema.safeParse(params)
-  return result.success ? result.data : badRequest(result.error)
 }

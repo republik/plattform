@@ -1,18 +1,25 @@
 import { COLLECTIONS_QUERY } from '@/app/(sanity)/groq/collections-query'
 import {
+  badRequest,
   idsBodySchema,
-  parseJsonBody,
 } from '@/app/(sanity)/api/sanity/request-schemas'
 import { sanityClientFetch } from '@/app/(sanity)/lib/fetch'
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
-export async function POST(req: Request) {
-  const parsed = await parseJsonBody(req, idsBodySchema)
-  if (parsed instanceof Response) {
-    return parsed
+export async function POST(req: NextRequest) {
+  let json: unknown
+  try {
+    json = await req.json()
+  } catch {
+    return NextResponse.json({ error: 'invalid request body' }, { status: 400 })
   }
 
-  const { ids } = parsed
+  const parsed = idsBodySchema.safeParse(json)
+  if (!parsed.success) {
+    return badRequest(parsed.error)
+  }
+
+  const { ids } = parsed.data
   if (ids.length === 0) {
     return NextResponse.json([])
   }

@@ -1,10 +1,10 @@
 import { LATEST_AUDIO_ARTICLES_QUERY } from '@/app/(sanity)/groq/audio-queue-items-query'
 import {
+  badRequest,
   latestAudioArticlesQuerySchema,
-  parseSearchParams,
 } from '@/app/(sanity)/api/sanity/request-schemas'
 import { sanityClientFetch } from '@/app/(sanity)/lib/fetch'
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 
 /**
  * Plain API route rather than a server action, for the same reason as
@@ -12,13 +12,15 @@ import { NextResponse } from 'next/server'
  * the App Router and the legacy Pages Router, and only App Router pages get
  * the RSC compilation that keeps `defineLive` out of the client bundle.
  */
-export async function GET(req: Request) {
-  const parsed = parseSearchParams(req, latestAudioArticlesQuerySchema)
-  if (parsed instanceof Response) {
-    return parsed
+export async function GET(req: NextRequest) {
+  const parsed = latestAudioArticlesQuerySchema.safeParse(
+    Object.fromEntries(req.nextUrl.searchParams),
+  )
+  if (!parsed.success) {
+    return badRequest(parsed.error)
   }
 
-  const { limit, lastPublishDate, lastId } = parsed
+  const { limit, lastPublishDate, lastId } = parsed.data
   const data = await sanityClientFetch(
     LATEST_AUDIO_ARTICLES_QUERY,
     {
