@@ -35,6 +35,8 @@ run({
   noticeMailType: 'price_change_2027_yearly_notice',
   // the yearly notice only went to renewals from 01.01.2027
   expectTransition: false,
+  // legacy yearly members got the same notice; their price changes via AutoPay
+  legacyMembershipTypes: ['ABO', 'ABO_GIVE_MONTHS'],
 }).catch((e) => {
   console.error(e)
   process.exit(1)

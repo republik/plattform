@@ -77,8 +77,11 @@ export type MigrationConfig = {
   noticeMailType: string
   // old price ids that must be found (e.g. the legacy plan id MONTHLY_ABO)
   requiredOldPriceIds?: string[]
-  // the notice only covered renewals from 01.01.2027: warn on transition entries
+  // the notice only covered renewals from 01.01.2027: skip transition entries
   expectTransition: boolean
+  // notice recipients with an active legacy membership of these types are
+  // handled outside this script (AutoPay / prolong) – tagged in the report
+  legacyMembershipTypes?: string[]
 }
 
 // ---------------------------------------------------------------- classification (pure)
@@ -656,18 +659,33 @@ async function loadNoticeRecipients(config: MigrationConfig) {
     connectionString: process.env.DATABASE_URL,
   })
   try {
-    const rows: { mailLogId: string; userId: string | null }[] =
-      await pgdb.query(
-        `WITH r AS (
-           SELECT id, "userId", email FROM public."mailLog"
-            WHERE type = :mailType AND status IN ('SENT', 'SCHEDULED')
-         )
+    const rows: {
+      mailLogId: string
+      userId: string | null
+      legacy: boolean
+    }[] = await pgdb.query(
+      `WITH r AS (
+         SELECT id, "userId", email FROM public."mailLog"
+          WHERE type = :mailType AND status IN ('SENT', 'SCHEDULED')
+       ), ru AS (
          SELECT r.id AS "mailLogId", COALESCE(u1.id, u2.id) AS "userId"
            FROM r
            LEFT JOIN public.users u1 ON u1.id = r."userId"
-           LEFT JOIN public.users u2 ON lower(u2.email) = lower(r.email)`,
-        { mailType: config.noticeMailType },
-      )
+           LEFT JOIN public.users u2 ON lower(u2.email) = lower(r.email)
+       )
+       SELECT ru."mailLogId", ru."userId",
+              EXISTS (
+                SELECT 1 FROM public.memberships m
+                  JOIN public."membershipTypes" mt ON mt.id = m."membershipTypeId"
+                 WHERE m."userId" = ru."userId" AND m.active = true
+                   AND mt.name::text = ANY(:legacyTypes::text[])
+              ) AS legacy
+         FROM ru`,
+      {
+        mailType: config.noticeMailType,
+        legacyTypes: config.legacyMembershipTypes ?? [],
+      },
+    )
     return rows
   } finally {
     await pgdb.close()
@@ -902,15 +920,25 @@ async function plan(
     }
     const missing = recipients
       .filter((r) => !r.userId || !migratedUsers.has(r.userId))
-      .map((r) => ({
-        mailLogId: r.mailLogId,
-        userId: r.userId ?? '',
-        action: 'notified, not migrated',
-        reason: !r.userId
-          ? 'no user with the notice email (email changed?)'
-          : reasonsByUser.get(r.userId)?.join(' | ') ??
-            `no ${config.company} subscription on the old price (legacy / other price / canceled)`,
-      }))
+      .map((r) => {
+        const reasons = r.userId ? reasonsByUser.get(r.userId) : undefined
+        // legacy members without any Stripe subscription in this plan are
+        // expected here (their price changes via AutoPay / prolong)
+        const legacyOnly = r.legacy && !reasons
+        return {
+          mailLogId: r.mailLogId,
+          userId: r.userId ?? '',
+          action: legacyOnly
+            ? 'notified, legacy membership (outside this script)'
+            : 'notified, not migrated – REVIEW',
+          reason: !r.userId
+            ? 'no user with the notice email (email changed?)'
+            : reasons?.join(' | ') ??
+              (legacyOnly
+                ? 'legacy membership (AutoPay / prolong change)'
+                : `no ${config.company} subscription on the old price (other price / canceled / customer not mapped)`),
+        }
+      })
     const check = writeOutputs(
       args.out,
       `${config.name}-${
@@ -920,7 +948,11 @@ async function plan(
       missing,
     )
     console.log(
-      `notified-not-migrated: ${missing.length} of ${recipients.length} notice recipients`,
+      `notified-not-migrated: ${missing.length} of ${
+        recipients.length
+      } notice recipients, ${
+        missing.filter((m) => m.action.endsWith('REVIEW')).length
+      } to review`,
     )
     summarize(missing)
     console.log(`      ${check.csvFile}`)
