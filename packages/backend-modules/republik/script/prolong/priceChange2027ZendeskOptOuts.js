@@ -166,7 +166,8 @@ async function main() {
       `SELECT u.id, lower(u.email) AS email,
               EXISTS (SELECT 1 FROM public.memberships m
                         JOIN public."membershipTypes" mt ON mt.id = m."membershipTypeId"
-                       WHERE m."userId" = u.id AND m.active AND mt.name = 'ABO') AS "legacyAbo"
+                       WHERE m."userId" = u.id AND m.active
+                         AND mt.name IN ('ABO', 'ABO_GIVE_MONTHS')) AS "legacyAbo"
          FROM public.users u
         WHERE lower(u.email) = ANY(:emails::text[])`,
       { emails: [...byEmail.keys()] },

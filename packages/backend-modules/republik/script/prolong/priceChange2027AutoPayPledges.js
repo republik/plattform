@@ -5,8 +5,9 @@
  * Inserts one marked PROLONG pledge per membership (payload.priceChange2027,
  * one option linked to the membership, no payment, no periods):
  *   prepare  regular 240.–, got the notice, renews from 01.01.2027 → 26000
- *   keep     opt-out with regular 240.– (any date, card or not) → 24000;
- *            manual prolong then also shows 240.–
+ *   keep     opt-out with regular 240.– (ABO or ABO_GIVE_MONTHS, any date,
+ *            card or not) → 24000; manual prolong then also shows 240.–;
+ *            an unpaid 260.– pledge (late opt-out) is replaced
  *            (republik-crowdfundings/lib/priceChange2027KeepPrice.js)
  * Reduced and donation members keep their pledge. Unpaid marked pledges are
  * hidden in User.pledges and not counted in CrowdfundingStatus.money.
@@ -15,8 +16,8 @@
  *   apply     --plan <file>: per membership one transaction, re-check, insert,
  *             AutoPay/latest pledge must use the new pledge, else rollback
  *   verify    --plan <file>
- *   rollback  --plan <file>: deletes marked pledges without payment/periods
- *             (not while the AutoPay charging job runs)
+ *   rollback  --plan <file> | --all: deletes marked pledges without
+ *             payment/periods (stop the AutoPay scheduler first)
  *
  * Deadline: AutoPay notice goes out 1–10 days before renewal → apply by 21.12.
  * Prepare skips renewals before 01.01.2027 and members whose AutoPay notice
@@ -56,7 +57,8 @@ const {
 const NOTICE_MAIL_TYPE = 'price_change_2027_yearly_notice'
 // only ABO is charged by AutoPay (lib/scheduler/owners.js charging job:
 // ABO / BENEFACTOR_ABO); ABO_GIVE_MONTHS renew via manual prolong
-const MEMBERSHIP_TYPES = ['ABO']
+// ABO_GIVE_MONTHS: no AutoPay, renews by hand → only opt-outs (keep-price)
+const MEMBERSHIP_TYPES = ['ABO', 'ABO_GIVE_MONTHS']
 const AUTOPAY_NOTICE = 'membership_owner_autopay_notice'
 const PLAN_KIND = 'price-change-2027-autopay-pledges-plan'
 const CONFIRM_APPLY = 'PREISE 2027 AUTOPAY PLEDGES'
@@ -89,6 +91,7 @@ const args = {
   concurrency: Number(option('--concurrency') || 4),
   limit: option('--limit') ? Number(option('--limit')) : undefined,
   maxPlanAgeHours: Number(option('--max-plan-age-hours') || 24),
+  all: argv.includes('--all'),
 }
 if (
   !Number.isInteger(args.concurrency) ||
@@ -102,7 +105,8 @@ if (
 )
   fail('--limit must be a positive integer')
 if (!(args.maxPlanAgeHours > 0)) fail('--max-plan-age-hours must be > 0')
-if (mode !== 'plan' && !args.plan) fail(`${mode} needs --plan <file>`)
+if (mode !== 'plan' && !args.plan && !(mode === 'rollback' && args.all))
+  fail(`${mode} needs --plan <file>${mode === 'rollback' ? ' or --all' : ''}`)
 
 // ---------------------------------------------------------------- helpers
 
@@ -170,7 +174,11 @@ const PLANNED = ['prepare', 'keep']
  * Latest SUCCESSFUL pledge of the membership (same lookup as AutoPay.suggest,
  * no card needed), in the shape classify/prolongTemplate expect.
  */
-async function latestPledge(db, membershipId) {
+/**
+ * replaceNewPrice: an unpaid 260.– pledge of this script is skipped
+ * (replacePledgeId) – a late opt-out gets the 240.– pledge instead.
+ */
+async function latestPledge(db, membershipId, replaceNewPrice = false) {
   const membership = await db.public.memberships.findOne({ id: membershipId })
   if (!membership) return false
   const linked = await db.public.pledgeOptions.find({
@@ -180,10 +188,21 @@ async function latestPledge(db, membershipId) {
     ].filter(Boolean),
   })
   if (!linked.length) return false
-  const pledge = await db.public.pledges.findOne(
+  const pledges = await db.public.pledges.find(
     { id: linked.map((o) => o.pledgeId), status: 'SUCCESSFUL' },
-    { orderBy: { createdAt: 'DESC' }, limit: 1 },
+    { orderBy: { createdAt: 'DESC' }, limit: 2 },
   )
+  let pledge = pledges[0]
+  let replacePledgeId
+  if (
+    replaceNewPrice &&
+    pledge?.payload?.[MARKER]?.kind === KIND_NEW_PRICE &&
+    !(await db.public.pledgePayments.count({ pledgeId: pledge.id })) &&
+    !(await db.public.membershipPeriods.count({ pledgeId: pledge.id }))
+  ) {
+    replacePledgeId = pledge.id
+    pledge = pledges[1]
+  }
   if (!pledge) return false
   const options = await db.public.pledgeOptions.count({
     pledgeId: pledge.id,
@@ -199,6 +218,7 @@ async function latestPledge(db, membershipId) {
     total: options > 1 ? OLD_TOTAL : pledge.total,
     withDiscount: options === 1 && pledge.donation < 0,
     withDonation: options === 1 && pledge.donation > 0,
+    replacePledgeId,
   }
 }
 
@@ -304,7 +324,7 @@ async function plan(pgdb) {
       const optOut = optOutIds.has(c.userId)
       try {
         baseline = optOut
-          ? await latestPledge(pgdb, c.membershipId)
+          ? await latestPledge(pgdb, c.membershipId, true)
           : await suggestReadOnly(pgdb, c.membershipId, suggestBaseline)
         if (baseline)
           baselinePledge = await pgdb.public.pledges.findOne({
@@ -315,6 +335,8 @@ async function plan(pgdb) {
       }
       const cls = error
         ? { action: 'skip', reason: `suggest failed: ${error}` }
+        : !optOut && c.membershipType !== 'ABO'
+        ? { action: 'skip', reason: `${c.membershipType}: no AutoPay` }
         : classify({
             membership: c,
             endDate: c.endDate,
@@ -346,6 +368,7 @@ async function plan(pgdb) {
         action: templateError ? 'skip' : cls.action,
         reason: templateError ? `template: ${templateError}` : cls.reason,
         baselinePledgeId: baseline ? baseline.pledgeId : '',
+        replacePledgeId: (baseline && baseline.replacePledgeId) || '',
         baselineTotal: baseline ? baseline.total : '',
         companyId: baseline ? baseline.companyId : '',
       }
@@ -450,7 +473,7 @@ async function prepareOne(pgdb, entry, optOutIds) {
     const optOut = optOutIds.has(membership.userId)
     const suggestBefore = await suggestBaseline(txn, entry.membershipId)
     const baseline = optOut
-      ? await latestPledge(txn, entry.membershipId)
+      ? await latestPledge(txn, entry.membershipId, true)
       : suggestBefore
     const baselinePledge =
       baseline && (await txn.public.pledges.findOne({ id: baseline.pledgeId }))
@@ -508,6 +531,20 @@ async function prepareOne(pgdb, entry, optOutIds) {
       baseline,
     )
     const keep = cls.action === 'keep'
+    // late opt-out: replace the unpaid 260.– pledge (locked, re-checked)
+    if (keep && baseline.replacePledgeId) {
+      const ids = await txn.queryOneColumn(
+        `SELECT p.id FROM public.pledges p
+          WHERE p.id = :id AND p.payload -> '${MARKER}' ->> 'kind' = :kind
+            AND NOT EXISTS (SELECT 1 FROM public."pledgePayments" pp WHERE pp."pledgeId" = p.id)
+            AND NOT EXISTS (SELECT 1 FROM public."membershipPeriods" mp WHERE mp."pledgeId" = p.id)
+          FOR UPDATE`,
+        { id: baseline.replacePledgeId, kind: KIND_NEW_PRICE },
+      )
+      if (ids.length !== 1) throw new Error('260.– pledge paid meanwhile')
+      await txn.public.pledgeOptions.delete({ pledgeId: ids[0] })
+      await txn.public.pledges.delete({ id: ids[0] })
+    }
     const total = keep ? OLD_TOTAL : NEW_TOTAL
     const now = new Date()
     const pledge = await txn.public.pledges.insertAndGet({
@@ -680,25 +717,30 @@ async function verify(pgdb) {
 // ---------------------------------------------------------------- rollback
 
 async function rollback(pgdb) {
-  const p = loadPlan()
-  const ids = p.entries
-    .filter((e) => PLANNED.includes(e.action))
-    .map((e) => e.membershipId)
+  // --all: every unpaid marked pledge (e.g. the plan file is lost)
+  const p = args.all ? null : loadPlan()
+  const ids = p
+    ? p.entries
+        .filter((e) => PLANNED.includes(e.action))
+        .map((e) => e.membershipId)
+    : null
   const pledges = await pgdb.query(
     `SELECT p.id, p.payload -> '${MARKER}' ->> 'membershipId' AS "membershipId",
             EXISTS (SELECT 1 FROM public."pledgePayments" pp WHERE pp."pledgeId" = p.id) AS paid
        FROM public.pledges p
-      WHERE (p.payload -> '${MARKER}' ->> 'membershipId') = ANY(:ids::text[])`,
+      WHERE (p.payload -> '${MARKER}' ->> 'membershipId') ${
+      ids ? '= ANY(:ids::text[])' : 'IS NOT NULL'
+    }`,
     { ids },
   )
   const db = await pgdb.queryOneField('SELECT current_database()')
-  if (db !== p.database)
+  if (p && db !== p.database)
     fail(`plan was made on database "${p.database}", this is "${db}"`)
   const deletable = pledges.filter((x) => !x.paid)
   console.log(
     `rollback: ${pledges.length} marked pledges for ${
-      ids.length
-    } planned memberships, ${deletable.length} without payment (deleted), ${
+      ids ? `${ids.length} planned memberships` : 'all memberships'
+    }, ${deletable.length} without payment (deleted), ${
       pledges.length - deletable.length
     } paid (kept)`,
   )
