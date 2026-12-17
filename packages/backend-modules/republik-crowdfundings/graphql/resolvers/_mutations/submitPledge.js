@@ -236,7 +236,8 @@ module.exports = async (_, args, context) => {
       throw new Error(t('api/crowdfunding/tooLate'))
     }
 
-    // check total (kept 240.–: regular total stays 260.– → donation −20.–)
+    // check total (kept 240.–: regular total stays 260.– → donation −20.–,
+    // the item is stored at 260.– below)
     const pledgeMinTotal =
       minTotal(pledgeOptions, packageOptions) -
       pledgeOptions.reduce((sum, plo) => {
@@ -386,6 +387,11 @@ module.exports = async (_, args, context) => {
         plo.vat = pko.vat
         plo.potPledgeOptionId = pko.potPledgeOptionId
         plo.accessGranted = pko.accessGranted
+        // price change 2027: a kept 240.– is stored as 260.– item price with
+        // −20.– donation (reduction), so receipt mail and analytics add up
+        if (keptOption(plo) && !pko.userPrice) {
+          plo.price = pko.price
+        }
 
         if (
           pko.reward &&
