@@ -5,6 +5,11 @@ export type GiftAccess = {
   /** Sanity document ref, as `collectionsDocumentId()` builds it. */
   documentId: string
   expiresAt: string
+  /**
+   * This token's visit was already sent to analytics from this browser, so
+   * reloads and later visits over the same link are not counted again.
+   */
+  tracked?: boolean
 }
 
 /**
@@ -42,8 +47,25 @@ export function storeGiftAccess(access: GiftAccess): void {
       ([, entry]) => new Date(entry.expiresAt).getTime() > forgetBefore,
     ),
   )
-  pruned[access.documentId] = access
+  const previous = store[access.documentId]
+  const tracked = previous?.token === access.token && previous.tracked
+  pruned[access.documentId] = tracked ? { ...access, tracked } : access
   writeStore(pruned)
+}
+
+export function isGiftVisitTracked(documentId: string, token: string): boolean {
+  const entry = readStore()[documentId]
+  return entry?.token === token && !!entry.tracked
+}
+
+export function markGiftVisitTracked(documentId: string, token: string): void {
+  const store = readStore()
+  const entry = store[documentId]
+  if (entry?.token !== token) {
+    return
+  }
+  store[documentId] = { ...entry, tracked: true }
+  writeStore(store)
 }
 
 /**
@@ -59,4 +81,75 @@ export function getGiftAccess(documentId: string | null): GiftAccess | null {
 
 export function isGiftAccessValid(access: GiftAccess | null): boolean {
   return !!access && new Date(access.expiresAt) > new Date()
+}
+
+export type GiftVerification =
+  | { status: 'valid'; documentId: string; expiresAt: string }
+  | { status: 'invalid' }
+  /** The check itself failed (network, server); validity unknown. */
+  | { status: 'error' }
+
+export type ExistingGiftAccess = 'member' | 'allowlist' | 'open'
+
+/** First match wins, in the order the paynote logic checks them. */
+export function getExistingGiftAccess({
+  isMember,
+  hasAllowlistAccess,
+  isOpenArticle,
+}: {
+  isMember: boolean
+  hasAllowlistAccess: boolean
+  isOpenArticle: boolean
+}): ExistingGiftAccess | null {
+  if (isMember) {
+    return 'member'
+  }
+  if (hasAllowlistAccess) {
+    return 'allowlist'
+  }
+  if (isOpenArticle) {
+    return 'open'
+  }
+  return null
+}
+
+export type GiftVisitEvent =
+  | { action: 'redeemed' }
+  | { action: 'openedWithAccess'; reason: ExistingGiftAccess }
+  | { action: 'invalid'; reason: 'signature' | 'otherArticle' }
+
+/**
+ * What a visit over a gift link amounts to, for analytics. `null` when there
+ * is nothing to count: the check failed, the visit was counted before, or the
+ * link has run out (the expired message counts those itself).
+ */
+export function classifyGiftVisit({
+  verification,
+  documentId,
+  existingAccess,
+  alreadyTracked,
+  now = new Date(),
+}: {
+  verification: GiftVerification
+  documentId: string
+  existingAccess: ExistingGiftAccess | null
+  alreadyTracked: boolean
+  now?: Date
+}): GiftVisitEvent | null {
+  if (verification.status === 'error') {
+    return null
+  }
+  if (verification.status === 'invalid') {
+    return { action: 'invalid', reason: 'signature' }
+  }
+  if (verification.documentId !== documentId) {
+    return { action: 'invalid', reason: 'otherArticle' }
+  }
+  if (new Date(verification.expiresAt) <= now || alreadyTracked) {
+    return null
+  }
+  if (existingAccess) {
+    return { action: 'openedWithAccess', reason: existingAccess }
+  }
+  return { action: 'redeemed' }
 }

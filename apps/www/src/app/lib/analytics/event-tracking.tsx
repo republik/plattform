@@ -49,10 +49,18 @@ export const EventTrackingContext = ({
 }
 
 /**
- * Get a trackEvent function which uses event category and action from context
+ * Get a trackEvent function which uses event category and action from context.
+ * Pass a category to send events without a surrounding `EventTrackingContext`;
+ * the context is then ignored.
  */
-export const useTrackEvent = () => {
-  const ctxValue = useContext(ctx)
+export const useTrackEvent = (category?: string) => {
+  const contextValue = useContext(ctx)
+  // A passed category replaces the context entirely. Memoized so the returned
+  // function keeps its identity and effects depending on it don't re-run.
+  const ctxValue = useMemo(
+    () => (category ? { category } : contextValue),
+    [category, contextValue],
+  )
 
   const trackPlausibleEvent = usePlausible()
 

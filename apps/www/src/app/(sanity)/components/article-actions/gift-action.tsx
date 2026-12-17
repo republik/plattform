@@ -3,7 +3,7 @@
 import { CreateGiftArticleTokenDocument } from '#graphql/republik-api/__generated__/gql/graphql'
 import { Menu, menuItemStyle } from '@/app/components/ui/responsive-menu'
 import { Spinner } from '@/app/components/ui/spinner'
-import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
+import { useGiftTracking } from '@/app/(sanity)/components/paynotes/gift/use-gift-tracking'
 import { usePlatformInformation } from '@/app/lib/hooks/usePlatformInformation'
 import { usePostMessage } from '@/app/lib/hooks/usePostMessage'
 import { PUBLIC_BASE_URL } from '@/lib/constants'
@@ -13,7 +13,6 @@ import { useMutation } from '@apollo/client'
 import copyToClipboard from 'clipboard-copy'
 import { Gift, Link } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { useInNativeApp } from '@/lib/withInNativeApp'
 import {
   ACTION_ICON_SIZE,
   actionLabelStyle,
@@ -24,15 +23,21 @@ import { type ShareActionProps } from './share-action'
 import { getShareTargets } from './share-targets'
 
 /** The article URL with the signed token, as recipients open it. */
-function toGiftUrl(path: string, token: string | null | undefined) {
+function toGiftUrl(
+  path: string,
+  token: string | null | undefined,
+  isNativeApp: boolean,
+) {
   if (!token) {
     return null
   }
-  const { inNativeApp } = useInNativeApp()
   const url = new URL(path, PUBLIC_BASE_URL)
   url.searchParams.set('gift', token)
   url.searchParams.set('utm_medium', 'giftlink')
-  url.searchParams.set('utm_source', inNativeApp ? 'republik-app' : 'republik-web')
+  url.searchParams.set(
+    'utm_source',
+    isNativeApp ? 'republik-app' : 'republik-web',
+  )
   url.searchParams.set('utm_campaign', 'giftlinks')
   url.searchParams.set('utm_content', path)
   return url.toString()
@@ -42,7 +47,8 @@ function toGiftUrl(path: string, token: string | null | undefined) {
 export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
   const { t } = useTranslation()
   const emailSubject = t('article/share/emailSubject', { title })
-  const trackEvent = useTrackEvent()
+  const trackGift = useGiftTracking()
+  const { isNativeApp } = usePlatformInformation()
   const [linkCopied, setLinkCopied] = useState(false)
 
   const [createToken, { data, error }] = useMutation(
@@ -58,11 +64,17 @@ export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
       return
     }
     requested.current = true
-    // Surfaced through `error` below
-    createToken().catch(() => {})
-  }, [createToken])
+    createToken()
+      .then(({ data }) => {
+        if (data?.createGiftArticleToken) {
+          trackGift({ action: 'created' })
+        }
+      })
+      // Surfaced through `error` below
+      .catch(() => {})
+  }, [createToken, trackGift])
 
-  const giftUrl = toGiftUrl(path, data?.createGiftArticleToken)
+  const giftUrl = toGiftUrl(path, data?.createGiftArticleToken, isNativeApp)
 
   return (
     <>
@@ -76,8 +88,9 @@ export function GiftActionMenu({ documentId, title, path }: ShareActionProps) {
           url={giftUrl}
           emailSubject={emailSubject}
           linkCopied={linkCopied}
+          onShare={(channel) => trackGift({ action: 'shared', channel })}
           onCopy={() => {
-            trackEvent({ action: 'giftButton:copyLink', name: giftUrl })
+            trackGift({ action: 'shared', channel: 'copyLink' })
             copyToClipboard(giftUrl).then(() => setLinkCopied(true))
           }}
         />
@@ -92,7 +105,7 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
   const emailSubject = t('article/share/emailSubject', { title })
   const { isNativeApp } = usePlatformInformation()
   const postMessage = usePostMessage()
-  const trackEvent = useTrackEvent()
+  const trackGift = useGiftTracking()
 
   // Inactive until membership is known or for non-members
   const { isMember, hasActiveMembership } = useMe()
@@ -102,7 +115,7 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
     CreateGiftArticleTokenDocument,
     { variables: { documentId } },
   )
-  const giftUrl = toGiftUrl(path, data?.createGiftArticleToken)
+  const giftUrl = toGiftUrl(path, data?.createGiftArticleToken, isNativeApp)
 
   // The app has its own share sheet: no menu, so the link is minted on the tap.
   if (isNativeApp) {
@@ -112,17 +125,19 @@ export function GiftAction({ documentId, title, path }: ShareActionProps) {
         disabled={loading || !canGift}
         onClick={async () => {
           // Reuse the link from an earlier tap instead of minting a new token
-          const url =
-            giftUrl ??
-            toGiftUrl(
-              path,
-              (await createToken().catch(() => null))?.data
-                ?.createGiftArticleToken,
-            )
+          let url = giftUrl
+          if (!url) {
+            const token = (await createToken().catch(() => null))?.data
+              ?.createGiftArticleToken
+            if (token) {
+              trackGift({ action: 'created' })
+            }
+            url = toGiftUrl(path, token, isNativeApp)
+          }
           if (!url) {
             return
           }
-          trackEvent({ action: 'gift-article', platform: 'app', name: url })
+          trackGift({ action: 'shared', channel: 'appShareSheet' })
           postMessage({
             type: 'share',
             payload: {
@@ -169,14 +184,15 @@ function GiftShareTargets({
   emailSubject,
   linkCopied,
   onCopy,
+  onShare,
 }: {
   url: string
   emailSubject: string
   linkCopied: boolean
   onCopy: () => void
+  onShare: (channel: string) => void
 }) {
   const { t } = useTranslation()
-  const trackEvent = useTrackEvent()
 
   return (
     <>
@@ -201,9 +217,7 @@ function GiftShareTargets({
             <a
               className={menuItemStyle}
               href={href}
-              onClick={() =>
-                trackEvent({ action: `giftButton:${name}`, name: url })
-              }
+              onClick={() => onShare(name)}
               rel='noreferrer'
               target='_blank'
             >

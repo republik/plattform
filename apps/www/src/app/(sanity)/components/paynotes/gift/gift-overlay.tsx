@@ -3,28 +3,19 @@
 import { usePaynotes } from '@/app/(sanity)/components/paynotes/paynotes-context'
 import { Logo } from '@/app/components/layout/header/logo'
 import { Button } from '@/app/components/ui/button'
-import {
-  EventTrackingContext,
-  useTrackEvent,
-} from '@/app/lib/analytics/event-tracking'
 import { CDN_FRONTEND_BASE_URL } from '@/lib/constants'
 import { useTranslation } from '@/lib/withT'
 
 import * as Dialog from '@radix-ui/react-dialog'
 import { css } from '@republik/theme/css'
 import { usePathname } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useGiftTracking } from './use-gift-tracking'
 
 function GiftOverlayDialog() {
   const { t } = useTranslation()
-  const trackEvent = useTrackEvent()
+  const trackGift = useGiftTracking()
   const [isOpen, setIsOpen] = useState<boolean>(true)
-
-  useEffect(() => {
-    trackEvent({
-      action: 'is showing',
-    })
-  }, [trackEvent])
 
   return (
     <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
@@ -48,6 +39,9 @@ function GiftOverlayDialog() {
           })}
         >
           <Dialog.Content
+            onEscapeKeyDown={() =>
+              trackGift({ action: 'Closed via escape key' })
+            }
             onPointerDownOutside={(event) => event.preventDefault()}
             aria-describedby={undefined}
             className={css({
@@ -109,7 +103,12 @@ function GiftOverlayDialog() {
                 {t('paynotes/gift/description')}
               </p>
 
-              <Dialog.Close asChild>
+              <Dialog.Close
+                asChild
+                onClick={() => {
+                  trackGift({ action: 'Closed via "Jetzt lesen oder hören"' })
+                }}
+              >
                 <Button>{t('paynotes/gift/cta')}</Button>
               </Dialog.Close>
             </div>
@@ -126,9 +125,5 @@ export function GiftOverlay() {
 
   const showOverlay = paynoteKind === 'GIFT_PAYNOTE'
 
-  return showOverlay ? (
-    <EventTrackingContext category='GiftPaynote'>
-      <GiftOverlayDialog key={pathname} />
-    </EventTrackingContext>
-  ) : null
+  return showOverlay ? <GiftOverlayDialog key={pathname} /> : null
 }

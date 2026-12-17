@@ -4,10 +4,7 @@ import { usePaynotes } from '@/app/(sanity)/components/paynotes/paynotes-context
 import Login from '@/app/(sanity)/components/paynotes/regwall/login'
 import TrialForm from '@/app/components/auth/trial'
 import { PaynoteSection } from '@/app/components/ui/containers'
-import {
-  EventTrackingContext,
-  useTrackEvent,
-} from '@/app/lib/analytics/event-tracking'
+import { EventTrackingContext } from '@/app/lib/analytics/event-tracking'
 import { CDN_FRONTEND_BASE_URL } from '@/lib/constants'
 import { useTranslation } from '@/lib/withT'
 
@@ -15,6 +12,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { css } from '@republik/theme/css'
 import { usePathname } from 'next/navigation'
 import { useEffect } from 'react'
+import { GIFT_LINK_EVENT, useGiftTracking } from './use-gift-tracking'
 
 function GiftExpiredHeader() {
   const { t } = useTranslation()
@@ -47,13 +45,11 @@ function GiftExpiredHeader() {
 }
 
 function ExpiredGiftDialog() {
-  const trackEvent = useTrackEvent()
+  const trackGift = useGiftTracking()
 
   useEffect(() => {
-    trackEvent({
-      action: 'is showing',
-    })
-  }, [trackEvent])
+    trackGift({ action: 'expired' })
+  }, [trackGift])
 
   return (
     <Dialog.Root open={true}>
@@ -108,7 +104,7 @@ export function ExpiredGiftRegwall() {
   const showOverlay = paynoteKind === 'GIFT_REGWALL'
 
   return showOverlay ? (
-    <EventTrackingContext category='ExpiredGiftRegwall'>
+    <EventTrackingContext category={GIFT_LINK_EVENT}>
       <ExpiredGiftDialog key={pathname} />
     </EventTrackingContext>
   ) : null
