@@ -16,7 +16,9 @@
  *   plan    read-only. Lists all subscriptions on the old price, classifies them
  *           and previews the next invoice with the new price (createPreview).
  *   apply   --plan <file>. Re-checks every planned subscription against Stripe
- *           and migrates it (in parallel batches, --concurrency, default 8).
+ *           (classification, discounts, a fresh preview) and migrates it (in
+ *           parallel batches, --concurrency, default 8). Every result is
+ *           appended to a .progress.jsonl right away (crash-safe).
  *           Idempotent: already migrated subscriptions are skipped.
  *   verify  --plan <file>. Re-reads every planned subscription and previews its
  *           next invoice: new price, marker, expected amount and discount.
@@ -25,10 +27,14 @@
  * price change notice (public."mailLog", type price_change_2027_<monthly|yearly>_notice,
  * SENT/SCHEDULED, matched by user id or email). Needs DATABASE_URL (SELECT only).
  *
+ * The plan also writes «…-notified-not-migrated.csv»: notice recipients who
+ * would keep the old price (review before apply).
+ *
  * SKIPPED (reason in the report): no notice sent, not active, cancelling, managed by a schedule,
  * additional items (recurring donation), reduced membership, U30 («Angebot für
  * Junge», keeps 99.– / 9.–), any discount that still applies to the next invoice
- * (manual review), opt-out (yearly only).
+ * (manual review), opt-out (yearly only), renewal before 01.01.2027 (yearly only:
+ * the yearly notice only covered renewals from 01.01.2027).
  *
  * SAFETY
  *   - Live keys only with --live; apply on live additionally needs the typed
@@ -40,7 +46,7 @@
  */
 import Stripe from 'stripe'
 import { PgDb } from 'pogi'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -115,6 +121,8 @@ export function classify(
     newPriceId: string
     optOutCustomers: Set<string>
     notifiedCustomers: Set<string>
+    // false (yearly): the notice only covered renewals from 01.01.2027
+    allowTransition: boolean
   },
 ): Classification {
   const item = sub.items.find((i) => ctx.oldPriceIds.has(i.priceId))
@@ -146,12 +154,10 @@ export function classify(
   // other (e.g. used-up once) discounts don't block here: the plan previews the
   // next invoice and only migrates if no discount applies to it any more. The
   // transition coupon then replaces these spent discounts.
-  return {
-    action: 'migrate',
-    itemId: item.id,
-    nextRenewal,
-    transition: nextRenewal < RENEWAL_FROM,
-  }
+  const transition = nextRenewal < RENEWAL_FROM
+  if (transition && !ctx.allowTransition)
+    return skip('renews before 01.01.2027 – not covered by the notice')
+  return { action: 'migrate', itemId: item.id, nextRenewal, transition }
 }
 
 /** discount the NEXT invoice must have after the migration */
@@ -263,6 +269,9 @@ function parseArgs(config: MigrationConfig): Args {
   if (mode === 'plan' && config.optOut && !args.optOutFile && !args.noOptOut) {
     fail('plan needs --opt-out <users.csv> (or explicitly --no-opt-out)')
   }
+  if (mode === 'plan' && config.optOut && args.noOptOut && args.live) {
+    fail('--no-opt-out is not allowed with --live: pass the opt-out file')
+  }
   if (mode === 'plan' && !config.optOut && args.optOutFile) {
     fail(`no opt-out for ${config.name} subscriptions`)
   }
@@ -347,7 +356,9 @@ function writeOutputs(
   const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))]
   const esc = (v: unknown) => {
     const s = v === undefined || v === null ? '' : String(v)
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    // no formulas when opened in a spreadsheet
+    const safe = /^[=+\-@]/.test(s) ? `'${s}` : s
+    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
   }
   writeFileSync(
     csvFile,
@@ -371,6 +382,32 @@ function summarize(rows: { action: string; reason?: string }[]) {
 
 // ---------------------------------------------------------------- shared stripe lookups
 
+/** next invoice of the subscription with the item on the new price (nothing is changed) */
+async function previewNext(
+  stripe: Stripe,
+  guard: ReturnType<typeof modeGuard>,
+  subscription: string,
+  itemId: string,
+  priceId: string,
+) {
+  const preview = guard(
+    await stripe.invoices.createPreview({
+      subscription,
+      subscription_details: {
+        items: [{ id: itemId, price: priceId }],
+        proration_behavior: 'none',
+      },
+    }),
+  )
+  return {
+    subtotal: preview.subtotal,
+    discount: (preview.total_discount_amounts ?? []).reduce(
+      (s, d) => s + d.amount,
+      0,
+    ),
+  }
+}
+
 async function resolvePrices(
   stripe: Stripe,
   config: MigrationConfig,
@@ -386,6 +423,16 @@ async function resolvePrices(
       `lookup key ${config.newLookupKey} is not on a ${config.newAmount} price – run the switch (--to 2027) first`,
     )
   }
+  if (
+    newPrice.currency !== 'chf' ||
+    newPrice.recurring?.interval !== config.interval ||
+    (newPrice.recurring?.interval_count ?? 1) !== 1 ||
+    !newPrice.active
+  ) {
+    fail(
+      `new price ${newPrice.id} is not an active CHF price per 1 ${config.interval}`,
+    )
+  }
   const product =
     typeof newPrice.product === 'string'
       ? newPrice.product
@@ -396,6 +443,7 @@ async function resolvePrices(
     if (
       p.id !== newPrice.id &&
       p.unit_amount === config.oldAmount &&
+      p.currency === 'chf' &&
       p.recurring?.interval === config.interval &&
       (p.recurring?.interval_count ?? 1) === 1
     ) {
@@ -445,7 +493,10 @@ async function resolveTransitionCoupon(
  * header line. Any other line that doesn't parse aborts – a silently dropped
  * row would raise the price for a member who opted out.
  */
-export function parseOptOutUserIds(content: string): string[] {
+export function parseOptOutUserIds(content: string): {
+  ids: string[]
+  header: string | null
+} {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
   const lines = content
     .replace(/^\u{FEFF}/u, '')
@@ -462,25 +513,34 @@ export function parseOptOutUserIds(content: string): string[] {
     if (uuid.test(v)) ids.push(v.toLowerCase())
     else unparsed.push(l)
   }
-  const onlyHeader = unparsed.length === 1 && unparsed[0] === lines[0]
-  if (unparsed.length > 0 && !onlyHeader) {
-    const bad = unparsed.filter((u) => u !== lines[0])
+  // a header is accepted only as the first line and if it doesn't look like a (broken) id
+  const header =
+    unparsed.length === 1 &&
+    unparsed[0] === lines[0] &&
+    !/[0-9a-f]{6,}/i.test(lines[0].line)
+      ? lines[0].line
+      : null
+  if (unparsed.length > 0 && header === null) {
     throw new Error(
       `opt-out file: ${
-        bad.length
-      } line(s) without a user id in the first column (line ${bad
+        unparsed.length
+      } line(s) without a user id in the first column (line ${unparsed
         .slice(0, 5)
         .map((u) => u.n)
         .join(', ')}) – fix the file`,
     )
   }
-  return [...new Set(ids)]
+  return { ids: [...new Set(ids)], header }
 }
 
 function readOptOutUserIds(file: string): string[] {
   try {
-    const ids = parseOptOutUserIds(readFileSync(file, 'utf8'))
-    console.log(`opt-out file ${file}: ${ids.length} distinct user ids`)
+    const { ids, header } = parseOptOutUserIds(readFileSync(file, 'utf8'))
+    console.log(
+      `opt-out file ${file}: ${ids.length} distinct user ids${
+        header === null ? '' : ` (header skipped: ${header.slice(0, 80)})`
+      }`,
+    )
     return ids
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e))
@@ -520,7 +580,13 @@ async function loadOptOutCustomers(config: MigrationConfig, file: string) {
       fail(
         'opt-out: no user id maps to a Stripe customer – check the file / DATABASE_URL',
       )
-    return { userIds: userIds.length, customers: rows.map((r) => r.customerId) }
+    // e.g. legacy members (AutoPay): the opt-out has to be applied there
+    const unmappedUserIds = userIds.filter((id) => !mappedUsers.has(id))
+    return {
+      userIds: userIds.length,
+      customers: rows.map((r) => r.customerId),
+      unmappedUserIds,
+    }
   } finally {
     await pgdb.close()
   }
@@ -583,6 +649,31 @@ async function loadNotices(config: MigrationConfig, customerIds: string[]) {
   }
 }
 
+// notice recipients (read-only), with the user they belong to. The notice
+// script logs by email, so the user is found by email (or user id if set).
+async function loadNoticeRecipients(config: MigrationConfig) {
+  const pgdb = await PgDb.connect({
+    connectionString: process.env.DATABASE_URL,
+  })
+  try {
+    const rows: { mailLogId: string; userId: string | null }[] =
+      await pgdb.query(
+        `WITH r AS (
+           SELECT id, "userId", email FROM public."mailLog"
+            WHERE type = :mailType AND status IN ('SENT', 'SCHEDULED')
+         )
+         SELECT r.id AS "mailLogId", COALESCE(u1.id, u2.id) AS "userId"
+           FROM r
+           LEFT JOIN public.users u1 ON u1.id = r."userId"
+           LEFT JOIN public.users u2 ON lower(u2.email) = lower(r.email)`,
+        { mailType: config.noticeMailType },
+      )
+    return rows
+  } finally {
+    await pgdb.close()
+  }
+}
+
 // ---------------------------------------------------------------- plan
 
 type PlanEntry = {
@@ -611,7 +702,12 @@ type Plan = {
   newPriceId: string
   oldPriceIds: string[]
   transitionCouponId: string
-  optOut: { file: string; userIds: number; customers: string[] } | null
+  optOut: {
+    file: string
+    userIds: number
+    customers: string[]
+    unmappedUserIds: string[]
+  } | null
   noticeMailType: string
   notifiedCustomers: string[]
   entries: PlanEntry[]
@@ -684,6 +780,7 @@ async function plan(
     newPriceId: newPrice.id,
     optOutCustomers: new Set(optOut?.customers ?? []),
     notifiedCustomers: new Set(notifiedCustomers),
+    allowTransition: config.expectTransition,
   }
 
   const entries = await mapPool(
@@ -705,19 +802,14 @@ async function plan(
 
       // next invoice with the new price, inheriting all existing discounts
       try {
-        const preview = guard(
-          await stripe.invoices.createPreview({
-            subscription: sub.id,
-            subscription_details: {
-              items: [{ id: c.itemId, price: newPrice.id }],
-              proration_behavior: 'none',
-            },
-          }),
+        const preview = await previewNext(
+          stripe,
+          guard,
+          sub.id,
+          c.itemId,
+          newPrice.id,
         )
-        const discount = (preview.total_discount_amounts ?? []).reduce(
-          (s, d) => s + d.amount,
-          0,
-        )
+        const discount = preview.discount
         entry.previewSubtotal = preview.subtotal
         entry.previewDiscount = discount
         if (preview.subtotal !== config.newAmount) {
@@ -787,13 +879,52 @@ async function plan(
       config.newAmount
     })`,
   )
-  const unexpected = migrate.filter((e) => e.transition)
-  if (!config.expectTransition && unexpected.length > 0) {
-    console.log(
-      `\n  ⚠️  WARNING: ${unexpected.length} ${config.name} subscription(s) renew before 01.01.2027 and would get the transition coupon – the notice only covered renewals from 01.01.2027. Check them in the CSV (transition = true) before apply.\n`,
-    )
-  }
   console.log(`plan: ${files.jsonFile}\n      ${files.csvFile}`)
+
+  // the other direction: notice recipients who are NOT migrated (told the
+  // new price, but would keep paying the old one)
+  if (args.ignoreNotices || args.limit !== undefined) {
+    console.log(
+      'notified-not-migrated check skipped (--ignore-notices / --limit)',
+    )
+  } else {
+    const recipients = await loadNoticeRecipients(config)
+    const migratedUsers = new Set(
+      migrate.map((e) => e.userId).filter((id): id is string => !!id),
+    )
+    const reasonsByUser = new Map<string, string[]>()
+    for (const e of entries) {
+      if (!e.userId || e.action === 'migrate') continue
+      reasonsByUser.set(e.userId, [
+        ...(reasonsByUser.get(e.userId) ?? []),
+        e.reason ?? '',
+      ])
+    }
+    const missing = recipients
+      .filter((r) => !r.userId || !migratedUsers.has(r.userId))
+      .map((r) => ({
+        mailLogId: r.mailLogId,
+        userId: r.userId ?? '',
+        action: 'notified, not migrated',
+        reason: !r.userId
+          ? 'no user with the notice email (email changed?)'
+          : reasonsByUser.get(r.userId)?.join(' | ') ??
+            `no ${config.company} subscription on the old price (legacy / other price / canceled)`,
+      }))
+    const check = writeOutputs(
+      args.out,
+      `${config.name}-${
+        args.live ? 'live' : 'test'
+      }-plan-${stamp()}-notified-not-migrated`,
+      missing,
+      missing,
+    )
+    console.log(
+      `notified-not-migrated: ${missing.length} of ${recipients.length} notice recipients`,
+    )
+    summarize(missing)
+    console.log(`      ${check.csvFile}`)
+  }
   console.log(`next: review the CSV, then run apply --plan ${files.jsonFile}`)
 }
 
@@ -847,9 +978,24 @@ async function apply(
     newPriceId: p.newPriceId,
     optOutCustomers: new Set(p.optOut?.customers ?? []),
     notifiedCustomers: new Set(p.notifiedCustomers),
+    allowTransition: config.expectTransition,
   }
 
+  // every result is appended right away: a crash or Ctrl-C still leaves a record
+  const applyBase = `${config.name}-${
+    args.live ? 'live' : 'test'
+  }-apply-${stamp()}`
+  mkdirSync(args.out, { recursive: true })
+  const progressFile = join(args.out, `${applyBase}.progress.jsonl`)
+  console.log(`progress: ${progressFile}`)
+
   const rows = await mapPool(todo, args.concurrency, async (entry) => {
+    const result = await applyOne(entry)
+    appendFileSync(progressFile, JSON.stringify(result) + '\n')
+    return result
+  })
+
+  async function applyOne(entry: PlanEntry) {
     const row = {
       subscription: entry.subscription,
       customer: entry.customer,
@@ -891,6 +1037,22 @@ async function apply(
           reason: 'changed since plan (discounts)',
         }
       }
+      // preview again right before the change: catches customer- or
+      // item-level discounts and pending items added since the plan
+      const pv = await previewNext(
+        stripe,
+        guard,
+        sub.id,
+        c.itemId,
+        p.newPriceId,
+      )
+      if (pv.subtotal !== config.newAmount || pv.discount > 0) {
+        return {
+          ...row,
+          action: 'skip',
+          reason: `changed since plan (preview subtotal ${pv.subtotal}, discount ${pv.discount})`,
+        }
+      }
       const replacedCoupons = c.transition
         ? facts.coupons.map((x) => x.id).join(' ')
         : ''
@@ -928,11 +1090,11 @@ async function apply(
       if (/livemode/.test(message)) throw e
       return { ...row, action: 'error', reason: message }
     }
-  })
+  }
 
   const files = writeOutputs(
     args.out,
-    `${config.name}-${args.live ? 'live' : 'test'}-apply-${stamp()}`,
+    applyBase,
     { plan: args.plan, rows },
     rows,
   )
@@ -980,6 +1142,8 @@ async function verify(
         return { ...row, action: 'mismatch', reason: 'marker missing' }
       if (sub.status === 'canceled')
         return { ...row, action: 'ok', reason: 'canceled since' }
+      if (sub.cancel_at_period_end || sub.cancel_at)
+        return { ...row, action: 'ok', reason: 'cancelling since' }
 
       const preview = guard(
         await stripe.invoices.createPreview({ subscription: sub.id }),

@@ -17,6 +17,7 @@ const ctx = {
   newPriceId: 'new',
   optOutCustomers: new Set(['cus_optout']),
   notifiedCustomers: new Set(['cus_1', 'cus_optout']),
+  allowTransition: true,
 }
 
 const sub = (over: Partial<SubscriptionFacts> = {}): SubscriptionFacts => ({
@@ -145,20 +146,28 @@ describe('parseOptOutUserIds', () => {
   const U1 = '3f2504e0-4f89-41d3-9a0c-0305e82c3301'
   const U2 = '9b2c1a7e-1234-4abc-8def-0123456789ab'
   it('reads the first column, with or without a header', () => {
-    expect(parseOptOutUserIds(`${U1}\n${U2}\n`)).toEqual([U1, U2])
+    expect(parseOptOutUserIds(`${U1}\n${U2}\n`)).toEqual({
+      ids: [U1, U2],
+      header: null,
+    })
     expect(
       parseOptOutUserIds(`userId,email\n${U1},a@b.ch\n"${U2}";x\n\n`),
-    ).toEqual([U1, U2])
+    ).toEqual({ ids: [U1, U2], header: 'userId,email' })
   })
   it('dedupes and lowercases', () => {
-    expect(parseOptOutUserIds(`${U1.toUpperCase()}\n${U1}`)).toEqual([U1])
+    expect(parseOptOutUserIds(`${U1.toUpperCase()}\n${U1}`).ids).toEqual([U1])
   })
   it('fails on a line without a user id (no silent drop)', () => {
     expect(() =>
       parseOptOutUserIds(`${U1}\nsomeone@example.ch\n${U2}`),
     ).toThrow(/line 2/)
     expect(() => parseOptOutUserIds(`email,userId\na@b.ch,${U1}`)).toThrow(
-      /line 2/,
+      /line 1, 2/,
+    )
+  })
+  it('does not take a broken first id for a header', () => {
+    expect(() => parseOptOutUserIds(`${U1.slice(0, 30)}\n${U2}`)).toThrow(
+      /line 1/,
     )
   })
 })
