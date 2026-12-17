@@ -3,6 +3,7 @@ import {
   PER_PAGE,
   buildPreview,
   buildSearchResult,
+  runSearch,
   getHighlight,
   filterToDescriptor,
 } from './typesense-adapter'
@@ -314,5 +315,67 @@ describe('buildSearchResult — comment entities', () => {
     expect(entity.displayAuthor).toBeNull()
     expect(entity.tag).toBeUndefined()
     expect(entity.discussionPath).toBeNull()
+  })
+})
+
+describe('runSearch — key without comments access', () => {
+  const makeClient = (results) => {
+    const perform = jest.fn().mockResolvedValue({ results })
+    return { client: { multiSearch: { perform } }, perform }
+  }
+  const publicCollections = ['articles', 'users']
+
+  it('leaves comments out of the multi_search (Typesense 401s the whole request otherwise)', async () => {
+    const { client, perform } = makeClient([
+      { found: 3, hits: [] },
+      { found: 1, hits: [] },
+      { found: 2, hits: [] },
+    ])
+
+    await runSearch(client, { searchQuery: 'x', collections: publicCollections })
+
+    const { searches } = perform.mock.calls[0][0]
+    expect(searches.map((s) => s.collection)).not.toContain('republik-comments')
+    expect(searches).toHaveLength(3)
+  })
+
+  it('omits the comment aggregation bucket', async () => {
+    const { client } = makeClient([
+      { found: 3, hits: [] },
+      { found: 1, hits: [] },
+      { found: 2, hits: [] },
+    ])
+
+    const result = await runSearch(client, {
+      searchQuery: 'x',
+      collections: publicCollections,
+    })
+
+    const typeAgg = result.aggregations.find((a) => a.key === 'type')
+    expect(typeAgg.buckets.map((b) => b.value)).toEqual(['Document', 'User'])
+    expect(typeAgg.count).toBe(5)
+  })
+
+  it('falls back to Document when the url filter selects Comment', async () => {
+    const { client, perform } = makeClient([
+      { found: 3, hits: [] },
+      { found: 1, hits: [] },
+      { found: 2, hits: [] },
+    ])
+
+    await runSearch(client, {
+      searchQuery: 'x',
+      filter: { key: 'type', value: 'Comment' },
+      collections: publicCollections,
+    })
+
+    const { searches } = perform.mock.calls[0][0]
+    expect(searches[0].per_page).toBe(PER_PAGE)
+  })
+
+  it('searches every kind when no collections are given', async () => {
+    const { client, perform } = makeClient([{}, {}, {}, {}])
+    await runSearch(client, { searchQuery: 'x' })
+    expect(perform.mock.calls[0][0].searches).toHaveLength(4)
   })
 })
