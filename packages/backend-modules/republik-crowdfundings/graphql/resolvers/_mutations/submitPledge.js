@@ -112,6 +112,14 @@ module.exports = async (_, args, context) => {
     const customOptions =
       resolvedPackage.custom && (await getCustomOptions(resolvedPackage))
     const resolvedOptions = customOptions ? customOptions.options : []
+    const keptOption = (plo) =>
+      plo.membershipId &&
+      resolvedOptions.find(
+        (option) =>
+          option.keepPrice2027 &&
+          option.templateId === plo.templateId &&
+          option.membership?.id === plo.membershipId,
+      )
 
     // check if packageOptions are all from the same package
     // check if minAmount <= amount <= maxAmount
@@ -179,7 +187,9 @@ module.exports = async (_, args, context) => {
         throw new Error(t('api/unexpected'))
       }
 
-      if (!pko.userPrice && plo.price !== pko.price) {
+      // price change 2027: opt-out members keep 240.– (CustomPackages evaluate)
+      const kept = keptOption(plo)
+      if (!pko.userPrice && plo.price !== (kept ? kept.price : pko.price)) {
         context.logger.error(
           { args, pko, plo, templateId: plo.templateId },
           `price in option template is invalid`,
@@ -218,14 +228,25 @@ module.exports = async (_, args, context) => {
       id: pkg.crowdfundingId,
     })
     const now = new Date()
-    const gracefulEnd = new Date(crowdfunding.endDate.getTime() + 20 * 60 * 1000)
+    const gracefulEnd = new Date(
+      crowdfunding.endDate.getTime() + 20 * 60 * 1000,
+    )
     if (gracefulEnd < now) {
       context.logger.error({ args }, 'crowdfunding already closed')
       throw new Error(t('api/crowdfunding/tooLate'))
     }
 
-    // check total
-    const pledgeMinTotal = minTotal(pledgeOptions, packageOptions)
+    // check total (kept 240.–: regular total stays 260.– → donation −20.–)
+    const pledgeMinTotal =
+      minTotal(pledgeOptions, packageOptions) -
+      pledgeOptions.reduce((sum, plo) => {
+        const pko = packageOptions.find((pko) => pko.id === plo.templateId)
+        const kept = keptOption(plo)
+        if (!kept || pko.userPrice) return sum
+        const periods =
+          plo.periods || (pko.reward && pko.reward.defaultPeriods) || 1
+        return sum + (pko.price - kept.price) * periods * plo.amount
+      }, 0)
     if (pledge.total < pledgeMinTotal) {
       context.logger.error(
         { args, pledgeMinTotal, pledgeTotal: pledge.total },

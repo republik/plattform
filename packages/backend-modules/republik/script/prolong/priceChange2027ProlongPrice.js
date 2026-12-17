@@ -2,17 +2,13 @@
 /**
  * Price change 2027 – manual prolong (legacy ABO): PROLONG option 240.– → 260.–
  *
- * The switch happens AUTOMATICALLY: the API job 'price-change-2027:prolong-price'
- * (apps/api/workers/priceChange2027.js, every 5 minutes) changes the price right
- * after 01.01.2027 00:00 Europe/Zurich and posts to the IT monitor Slack channel.
- * Nobody has to be online. This script is for checking and as a fallback.
+ * Switched automatically by the API job price-change-2027:prolong-price
+ * (01.01.2027 00:00–12:00, Slack IT monitor; warning if not switched).
+ * This script: check / fallback / rollback.
  *
- *   plan      read-only: lists the PROLONG options; the ABO option(s) the job
- *             will switch are marked with →
- *   apply     manual fallback (only from 01.01.2027 00:00): 24000 → 26000
- *   rollback  --result <apply.json> or --all: back to 24000 (options at 26000).
- *             After 01.01.2027 12:00 the job no longer switches, so a rollback
- *             is not undone by it.
+ *   plan      read-only; → marks the options the job switches
+ *   apply     from 01.01.2027 (staging: --force)
+ *   rollback  --result <apply.json> | --all
  *
  *   node script/prolong/priceChange2027ProlongPrice.js plan
  *   node script/prolong/priceChange2027ProlongPrice.js apply
@@ -29,6 +25,7 @@ const path = require('path')
 const readline = require('readline/promises')
 
 const {
+  IS_PRODUCTION,
   OLD_TOTAL,
   NEW_TOTAL,
   RENEWAL_FROM,
@@ -107,7 +104,9 @@ async function plan(pgdb) {
 }
 
 async function apply(pgdb) {
-  if (new Date() < RENEWAL_FROM)
+  if (argv.includes('--force') && IS_PRODUCTION)
+    fail('--force is not allowed on production')
+  if (new Date() < RENEWAL_FROM && !argv.includes('--force'))
     fail(
       'apply only from 01.01.2027 00:00 Europe/Zurich (the job switches automatically)',
     )

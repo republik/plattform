@@ -1,6 +1,7 @@
 const {
   classify,
   checkAfterInsert,
+  checkKeepAfterInsert,
   parseOptOutUserIds,
 } = require('../../../lib/priceChange2027/autoPayPledges')
 
@@ -42,7 +43,6 @@ describe('classify', () => {
   it.each([
     [{ endDate: DEC_20_2026 }, /renews before 01.01.2027/],
     [{ endDate: null }, /no membership period/],
-    [{ optOut: true }, /opt-out/],
     [{ notified: false }, /no notice sent/],
     [{ baseline: false }, /no AutoPay suggestion/],
     [{ baselineMarked: true }, /already prepared/],
@@ -63,10 +63,94 @@ describe('classify', () => {
       reason: expect.stringMatching(reason),
     })
   })
-  it('opt-out wins over everything else', () => {
-    expect(classify({ ...base, optOut: true, notified: false }).reason).toMatch(
-      /opt-out/,
+})
+
+describe('classify opt-out (keep-price)', () => {
+  const opt = { ...base, optOut: true }
+  it('regular 240.– → keep, without notice, before 2027, AutoPay notice sent', () => {
+    expect(classify(opt)).toEqual({ action: 'keep' })
+    expect(
+      classify({
+        ...opt,
+        notified: false,
+        endDate: DEC_20_2026,
+        autoPayNoticeSent: true,
+      }),
+    ).toEqual({ action: 'keep' })
+  })
+  it.each([
+    [{ endDate: null }, /no membership period/],
+    [{ baseline: false }, /opt-out: no pledge/],
+    [{ baselineMarked: true }, /opt-out: already prepared/],
+    [{ baseline: { ...baseline, userId: 'u2' } }, /opt-out: .*another user/],
+    [
+      { baseline: { ...baseline, withDiscount: true, total: 24000 } },
+      /opt-out: reduced/,
+    ],
+    [
+      { baseline: { ...baseline, withDonation: true, total: 30000 } },
+      /opt-out: with donation/,
+    ],
+    [{ baseline: { ...baseline, total: 26000 } }, /opt-out: total 26000/],
+  ])('skips %o', (over, reason) => {
+    expect(classify({ ...opt, ...over })).toEqual({
+      action: 'skip',
+      reason: expect.stringMatching(reason),
+    })
+  })
+})
+
+describe('checkKeepAfterInsert', () => {
+  const pledgeAfter = { pledgeId: 'pl_new', total: 24000 }
+  const suggestAfter = { ...baseline, pledgeId: 'pl_new' }
+  it('ok without card', () => {
+    expect(
+      checkKeepAfterInsert({ membership, newPledgeId: 'pl_new', pledgeAfter }),
+    ).toEqual([])
+  })
+  it('ok with card: AutoPay uses the new pledge at 240.–, same periods', () => {
+    expect(
+      checkKeepAfterInsert({
+        membership,
+        newPledgeId: 'pl_new',
+        pledgeAfter,
+        suggestBefore: baseline,
+        suggestAfter,
+      }),
+    ).toEqual([])
+  })
+  it('reports deviations', () => {
+    const problems = checkKeepAfterInsert({
+      membership,
+      newPledgeId: 'pl_new',
+      pledgeAfter: { pledgeId: 'pl_old', total: 24000 },
+      suggestBefore: baseline,
+      suggestAfter: {
+        ...suggestAfter,
+        pledgeId: 'pl_old',
+        total: 26000,
+        withDiscount: true,
+        endDate: new Date('2027-02-01'),
+      },
+    })
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/not the latest pledge/),
+        expect.stringMatching(/does not use the new pledge/),
+        expect.stringMatching(/AutoPay total 26000/),
+        expect.stringMatching(/flag/),
+        expect.stringMatching(/period end/),
+      ]),
     )
+    expect(
+      checkKeepAfterInsert({
+        membership,
+        newPledgeId: 'pl_new',
+        pledgeAfter,
+        suggestBefore: baseline,
+        suggestAfter: false,
+      }),
+    ).toEqual(['AutoPay suggestion gone after insert'])
   })
 })
 

@@ -10,6 +10,10 @@ const {
 
 const { getPeriodEndingLast, getLastEndDate } = require('../utils')
 const rules = require('./rules')
+const {
+  keepPriceMembershipIds,
+  keepPrice,
+} = require('../priceChange2027KeepPrice')
 
 // membershipTypes and packages which are prolongable
 const EXTENDABLE_MEMBERSHIP_TYPES = ['ABO', 'BENEFACTOR_ABO', 'ABO_GIVE_MONTHS']
@@ -248,6 +252,17 @@ const evaluate = async ({
       payload.suggestedPrice = suggestedPrice
     }
 
+    // price change 2027: opt-out members keep 240.– (checked in submitPledge)
+    const keptPrice = keepPrice({
+      packageName: package_.name,
+      packageOption,
+      membership,
+    })
+    if (keptPrice) {
+      payload.price = keptPrice
+      payload.keepPrice2027 = true
+    }
+
     const isOwnMembership = membership.userId === package_.user.id
     // If membership stems from ABO_GIVE_MONTHS package, default ABO option
     if (
@@ -470,6 +485,13 @@ const resolvePackages = async ({
   const memberships = await resolveMemberships({
     memberships: memberships_,
     pgdb,
+  })
+  const keepIds = await keepPriceMembershipIds(
+    pgdb,
+    memberships.map((m) => m.id),
+  )
+  memberships.forEach((m) => {
+    m.keepPrice2027 = keepIds.has(m.id)
   })
 
   const now = moment()
