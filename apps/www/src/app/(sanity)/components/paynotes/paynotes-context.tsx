@@ -2,6 +2,7 @@
 
 import { useCampaign } from '@/app/(sanity)/components/paynotes/campaign/use-campaign'
 import { useGiftAccess } from '@/app/(sanity)/components/paynotes/gift/use-gift-access'
+import { useGiftVisitTracking } from '@/app/(sanity)/components/paynotes/gift/use-gift-visit-tracking'
 
 import { useMe } from '@/lib/context/MeContext'
 import { useUserAgent } from '@/lib/context/UserAgentContext'
@@ -122,10 +123,22 @@ export const PaynotesProvider = ({ children }) => {
     useState<Article['readingAccess']>('REGWALL')
 
   const [giftDocumentId, setGiftDocumentId] = useState<string | null>(null)
-  const { hasGiftAccess, giftExpired } = useGiftAccess(
+  const { hasGiftAccess, giftExpired, giftVisit } = useGiftAccess(
     searchParams?.get('gift') ?? null,
     giftDocumentId,
   )
+
+  // Analytics for a visit over a gift link. Runs beside the paynote decision
+  // below and never changes it: members and allowlisted readers keep their
+  // view, they are only counted separately.
+  useGiftVisitTracking({
+    giftVisit,
+    documentId: giftDocumentId,
+    ready: !meLoading,
+    isMember: trialStatus === 'MEMBER',
+    hasAllowlistAccess,
+    isOpenArticle: readingAccess === 'OPEN',
+  })
 
   const isCampaignActive = campaign?.isActive
 

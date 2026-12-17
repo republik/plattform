@@ -4,31 +4,50 @@ import type { VerifiedGiftToken } from '@/app/api/gift-token/types'
 import { useEffect, useMemo, useState } from 'react'
 import {
   getGiftAccess,
-  type GiftAccess,
   isGiftAccessValid,
   storeGiftAccess,
+  type GiftVerification,
 } from './gift-access'
 
-async function verifyGiftToken(
+export async function verifyGiftToken(
   token: string,
-): Promise<VerifiedGiftToken | null> {
-  const res = await fetch(`/api/gift-token?token=${encodeURIComponent(token)}`)
-  return res.ok ? res.json() : null
+): Promise<GiftVerification> {
+  try {
+    const res = await fetch(
+      `/api/gift-token?token=${encodeURIComponent(token)}`,
+    )
+    // the server responds with 404 for invalid tokens,
+    // 200 for valid ones, and 500 for server errors
+    if (res.status === 404) {
+      return { status: 'invalid' }
+    }
+    if (!res.ok) {
+      return { status: 'error' }
+    }
+    const result: VerifiedGiftToken = await res.json()
+    return { status: 'valid', ...result }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+/**
+ * The `?gift=` token this page was opened with, and what checking it
+ * returned. Belongs to the URL, not the article: it exists even when the
+ * token is invalid or names another article, so no access is stored for it.
+ * Used for analytics only; access itself comes from the stored entry.
+ */
+export type GiftVisit = {
+  token: string
+  verification: GiftVerification
 }
 
 export type GiftAccessState = {
-  /** Redeemed link for the current article, live or run out. */
-  giftAccess: GiftAccess | null
   /** The article is unlocked: a redeemed link that hasn't run out. */
   hasGiftAccess: boolean
   /** A link for this article was redeemed, but it has run out. */
   giftExpired: boolean
-}
-
-const NO_GIFT: GiftAccessState = {
-  giftAccess: null,
-  hasGiftAccess: false,
-  giftExpired: false,
+  giftVisit: GiftVisit | null
 }
 
 /**
@@ -47,45 +66,44 @@ export function useGiftAccess(
 ): GiftAccessState {
   // localStorage isn't reactive, so redemptions bump this to re-read it.
   const [redemptions, setRedemptions] = useState(0)
+  const [giftVisit, setGiftVisit] = useState<GiftVisit | null>(null)
 
   useEffect(() => {
+    setGiftVisit(null)
     if (!token) {
       return
     }
     let cancelled = false
-    verifyGiftToken(token)
-      .then((result) => {
-        if (cancelled || !result) {
-          return
-        }
+    verifyGiftToken(token).then((verification) => {
+      if (cancelled) {
+        return
+      }
+      if (verification.status === 'valid') {
         // Stored even when it has run out, so a later visit still says so.
         storeGiftAccess({
           token,
-          documentId: result.documentId,
-          expiresAt: result.expiresAt,
+          documentId: verification.documentId,
+          expiresAt: verification.expiresAt,
         })
         setRedemptions((n) => n + 1)
-      })
-      .catch(() => {
-        // Treated like an invalid link: the article stays behind its wall.
-      })
+      }
+      setGiftVisit({ token, verification })
+    })
     return () => {
       cancelled = true
     }
   }, [token])
 
-  return useMemo(() => {
+  const access = useMemo(() => {
     const giftAccess = getGiftAccess(documentId)
     if (!giftAccess) {
-      return NO_GIFT
+      return { hasGiftAccess: false, giftExpired: false }
     }
     const valid = isGiftAccessValid(giftAccess)
-    return {
-      giftAccess,
-      hasGiftAccess: valid,
-      giftExpired: !valid,
-    }
+    return { hasGiftAccess: valid, giftExpired: !valid }
     // `redemptions` stands in for the localStorage write above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId, redemptions])
+
+  return { ...access, giftVisit }
 }
