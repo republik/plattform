@@ -1,0 +1,22 @@
+# Batch counterparts of ArticleBookmark and UserDocumentProgress in a single
+# request -- same selections, results are written into the single-item
+# queries (see prefetch-user-data.js).
+query SearchResultUserData($documentIds: [ID!]!) {
+  userCollectionItemsByIds(
+    documentIds: $documentIds
+    collectionName: "bookmarks"
+  ) {
+    id
+    createdAt
+  }
+  userDocumentProgressByIds(documentIds: $documentIds) {
+    id
+    percentage
+    updatedAt
+    max {
+      id
+      percentage
+      updatedAt
+    }
+  }
+}
