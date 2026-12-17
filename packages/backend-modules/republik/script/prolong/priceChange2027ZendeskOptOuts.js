@@ -2,7 +2,7 @@
 /**
  * Price change 2027: opt-out list from Zendesk.
  *
- * Downloads tickets tagged preis / preis-wunsch / preis_wunsch (Zendesk tags
+ * Downloads tickets tagged preis / preiswunsch (Zendesk tags
  * have no spaces), maps the requester e-mails to user ids (read-only SELECT)
  * and writes into --out (default ~/price-change-2027-migration):
  *   optout-user-ids-<ts>.txt  one user id per line → --opt-out for the
@@ -38,9 +38,7 @@ const option = (name) =>
       ? [args[i + 1]]
       : [],
   )
-const tags = option('tag').length
-  ? option('tag')
-  : ['preis', 'preis-wunsch', 'preis_wunsch']
+const tags = option('tag').length ? option('tag') : ['preis', 'preiswunsch']
 const statuses = option('status')
 const outDir =
   option('out')[0] || path.join(os.homedir(), 'price-change-2027-migration')
