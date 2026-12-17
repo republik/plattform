@@ -23,9 +23,15 @@
  * Prepare skips renewals before 01.01.2027 and members whose AutoPay notice
  * (240.–) is already sent → run again in January.
  *
- *   node script/prolong/priceChange2027AutoPayPledges.js plan --opt-out users.csv
- *   … apply|verify|rollback --plan <plan.json>
- *   options: --out <dir>, --concurrency 4, --limit <n>, --max-plan-age-hours 24,
+ * I/O for heroku run --no-tty: files or "-" (stdin); output on stdout. Data
+ * lines are JSON starting with {"t": (row, then meta with count); everything
+ * else (logs, Heroku noise) is ignored when read back.
+ *
+ *   plan --opt-out <ids|-> > plan.out
+ *   apply  --plan <plan.out|-> --confirm "PREISE 2027 AUTOPAY PLEDGES" > apply.out
+ *   verify --plan <plan.out|-> > verify.out
+ *   rollback --plan <plan.out|-> | --all  --confirm "PREISE 2027 AUTOPAY PLEDGES ROLLBACK"
+ *   options: --concurrency 4, --limit <n>, --max-plan-age-hours 24,
  *            --no-opt-out, --ignore-notices (not on production)
  *
  * Production runs are done by a person only (never by an AI agent).
@@ -34,9 +40,6 @@ require('@orbiting/backend-modules-env').config()
 const PgDb = require('@orbiting/backend-modules-base/lib/PgDb')
 const Promise = require('bluebird')
 const fs = require('fs')
-const os = require('os')
-const path = require('path')
-const readline = require('readline/promises')
 
 const {
   suggest,
@@ -78,13 +81,12 @@ const fail = (message) => {
 const mode = argv[0]
 if (!['plan', 'apply', 'verify', 'rollback'].includes(mode)) {
   fail(
-    'Usage: priceChange2027AutoPayPledges.js plan|apply|verify|rollback [--plan file] [--opt-out users.csv | --no-opt-out] [--out dir] [--concurrency 4] [--limit n]',
+    'Usage: priceChange2027AutoPayPledges.js plan|apply|verify|rollback [--plan file|-] [--opt-out ids|- | --no-opt-out] [--confirm phrase] [--concurrency 4] [--limit n]',
   )
 }
 const args = {
-  out:
-    option('--out') || path.join(os.homedir(), 'price-change-2027-migration'),
   plan: option('--plan'),
+  confirm: option('--confirm'),
   optOutFile: option('--opt-out'),
   noOptOut: argv.includes('--no-opt-out'),
   ignoreNotices: argv.includes('--ignore-notices'),
@@ -110,28 +112,22 @@ if (mode !== 'plan' && !args.plan && !(mode === 'rollback' && args.all))
 
 // ---------------------------------------------------------------- helpers
 
-const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 const iso = (d) => (d ? new Date(d).toISOString() : '')
 
-function writeOutputs(base, json, rows) {
-  fs.mkdirSync(args.out, { recursive: true })
-  const jsonFile = path.join(args.out, `${base}.json`)
-  const csvFile = path.join(args.out, `${base}.csv`)
-  fs.writeFileSync(jsonFile, JSON.stringify(json, null, 2))
-  const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))]
-  const esc = (v) => {
-    const s = v === undefined || v === null ? '' : String(v)
-    const safe = /^[=+\-@]/.test(s) ? `'${s}` : s
-    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
-  }
-  fs.writeFileSync(
-    csvFile,
-    [
-      cols.join(','),
-      ...rows.map((r) => cols.map((c) => esc(r[c])).join(',')),
-    ].join('\n') + '\n',
-  )
-  return { jsonFile, csvFile }
+// data line on stdout ({"t": … – logs and Heroku noise are ignored on read)
+const emit = (record) => process.stdout.write(JSON.stringify(record) + '\n')
+const emitRow = (row) => emit({ t: 'row', ...row })
+const emitMeta = (kind, count, meta = {}) =>
+  emit({ t: 'meta', kind, count, ...meta })
+
+// file or "-" (stdin)
+const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8')
+
+function readRecords(text) {
+  return text
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith('{"t":'))
+    .map((l) => JSON.parse(l))
 }
 
 function summarize(rows) {
@@ -146,15 +142,9 @@ function summarize(rows) {
 
 async function confirm(phrase, pgdb) {
   const db = await pgdb.queryOneField('SELECT current_database()')
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  })
-  const answer = await rl.question(
-    `Database "${db}". This CHANGES pledges.\nType "${phrase}" to continue: `,
-  )
-  rl.close()
-  if (answer.trim() !== phrase) fail('Not confirmed – aborting.')
+  console.log(`database "${db}"`)
+  if (args.confirm !== phrase)
+    fail(`this changes pledges – pass --confirm "${phrase}"`)
 }
 
 // AutoPay.suggest inside a transaction that is always rolled back
@@ -237,9 +227,15 @@ async function suggestBaseline(db, membershipId) {
 }
 
 function loadPlan() {
-  const p = JSON.parse(fs.readFileSync(args.plan, 'utf8'))
-  if (p.kind !== PLAN_KIND) fail(`${args.plan} is not an AutoPay pledge plan`)
-  return p
+  const records = readRecords(readInput(args.plan))
+  const metas = records.filter((r) => r.t === 'meta' && r.kind === PLAN_KIND)
+  if (metas.length !== 1) fail('input is not one complete AutoPay pledge plan')
+  const entries = records
+    .filter((r) => r.t === 'row')
+    .map(({ t, ...entry }) => entry)
+  if (entries.length !== metas[0].count)
+    fail(`plan has ${entries.length} of ${metas[0].count} entries – truncated?`)
+  return { ...metas[0], entries }
 }
 
 // ---------------------------------------------------------------- plan
@@ -252,9 +248,7 @@ async function plan(pgdb) {
   let optOutIds = new Set()
   if (args.optOutFile) {
     try {
-      const { ids, header } = parseOptOutUserIds(
-        fs.readFileSync(args.optOutFile, 'utf8'),
-      )
+      const { ids, header } = parseOptOutUserIds(readInput(args.optOutFile))
       if (ids.length === 0)
         fail(`opt-out file ${args.optOutFile} contains no user ids`)
       optOutIds = new Set(ids)
@@ -376,19 +370,16 @@ async function plan(pgdb) {
     { concurrency: args.concurrency },
   )
 
-  const result = {
-    kind: PLAN_KIND,
+  entries.forEach(emitRow)
+  emitMeta(PLAN_KIND, entries.length, {
     createdAt: new Date().toISOString(),
     database: await pgdb.queryOneField('SELECT current_database()'),
     noticeMailType: NOTICE_MAIL_TYPE,
     noticeMailsSent: sent,
-    optOut: args.optOutFile
-      ? { file: path.resolve(args.optOutFile), userIds: optOutIds.size }
-      : null,
+    // apply uses this list (a member added later needs a new plan)
+    optOutUserIds: args.optOutFile ? [...optOutIds] : null,
     limit: args.limit || null,
-    entries,
-  }
-  const files = writeOutputs(`autopay-pledges-plan-${stamp()}`, result, entries)
+  })
   console.log(`plan: ${entries.length} memberships`)
   summarize(entries)
   for (const action of ['prepare', 'keep']) {
@@ -399,8 +390,6 @@ async function plan(pgdb) {
       }, off: ${list.filter((e) => !e.autoPayFlag).length})`,
     )
   }
-  console.log(`plan: ${files.jsonFile}\n      ${files.csvFile}`)
-  console.log(`next: review the CSV, then apply --plan ${files.jsonFile}`)
 }
 
 // ---------------------------------------------------------------- apply
@@ -625,35 +614,26 @@ async function apply(pgdb) {
   if (db !== p.database)
     fail(`plan was made on database "${p.database}", this is "${db}"`)
   // the opt-out file is read again: a member added since the plan is still skipped
-  let optOutIds = new Set()
-  if (p.optOut)
-    optOutIds = new Set(
-      parseOptOutUserIds(fs.readFileSync(p.optOut.file, 'utf8')).ids,
-    )
+  const optOutIds = new Set(p.optOutUserIds || [])
 
   const todo = p.entries.filter((e) => PLANNED.includes(e.action))
-  console.log(`apply: ${todo.length} memberships from ${args.plan}`)
+  console.log(`apply: ${todo.length} memberships`)
   await confirm(CONFIRM_APPLY, pgdb)
 
-  const base = `autopay-pledges-apply-${stamp()}`
-  fs.mkdirSync(args.out, { recursive: true })
-  const progressFile = path.join(args.out, `${base}.progress.jsonl`)
-  console.log(`progress: ${progressFile}`)
   let done = 0
   const rows = await Promise.map(
     todo,
     async (entry) => {
       const r = await prepareOne(pgdb, entry, optOutIds)
-      fs.appendFileSync(progressFile, JSON.stringify(r) + '\n')
+      emitRow(r)
       if (++done % 500 === 0) console.log(`  … ${done}/${todo.length}`)
       return r
     },
     { concurrency: args.concurrency },
   )
-  const files = writeOutputs(base, { plan: args.plan, rows }, rows)
+  emitMeta('apply', rows.length)
   console.log('apply done')
   summarize(rows)
-  console.log(`result: ${files.csvFile}\nnext: verify --plan ${args.plan}`)
 }
 
 // ---------------------------------------------------------------- verify
@@ -704,14 +684,10 @@ async function verify(pgdb) {
     },
     { concurrency: args.concurrency },
   )
-  const files = writeOutputs(
-    `autopay-pledges-verify-${stamp()}`,
-    { plan: args.plan, rows },
-    rows,
-  )
+  rows.forEach(emitRow)
+  emitMeta('verify', rows.length)
   console.log('verify done')
   summarize(rows)
-  console.log(`result: ${files.csvFile}`)
 }
 
 // ---------------------------------------------------------------- rollback
@@ -776,11 +752,8 @@ async function rollback(pgdb) {
     await txn.transactionRollback()
     throw e
   }
-  writeOutputs(
-    `autopay-pledges-rollback-${stamp()}`,
-    { plan: args.plan, pledges },
-    pledges,
-  )
+  pledges.forEach(emitRow)
+  emitMeta('rollback', pledges.length)
 }
 
 // ---------------------------------------------------------------- run

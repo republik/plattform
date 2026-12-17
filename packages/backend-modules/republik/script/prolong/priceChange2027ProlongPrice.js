@@ -7,22 +7,16 @@
  * This script: check / fallback / rollback.
  *
  *   plan      read-only; → marks the options the job switches
- *   apply     from 01.01.2027 (staging: --force)
- *   rollback  --result <apply.json> | --all
+ *   apply     from 01.01.2027 (staging: --force) --confirm "PREISE 2027 PROLONG 260"
+ *   rollback  --confirm "PREISE 2027 PROLONG ROLLBACK 240": ABO options at
+ *             26000 → 24000 (refused 01.01. 00:00–12:00, the job switches back)
  *
- *   node script/prolong/priceChange2027ProlongPrice.js plan
- *   node script/prolong/priceChange2027ProlongPrice.js apply
- *   node script/prolong/priceChange2027ProlongPrice.js rollback --all
- *   options: --out <dir> (default ~/price-change-2027-migration)
+ *   heroku run --app api-republik-ch --no-tty -x -- node packages/backend-modules/republik/script/prolong/priceChange2027ProlongPrice.js plan
  *
  * Production runs are done by a person only (never by an AI agent).
  */
 require('@orbiting/backend-modules-env').config()
 const PgDb = require('@orbiting/backend-modules-base/lib/PgDb')
-const fs = require('fs')
-const os = require('os')
-const path = require('path')
-const readline = require('readline/promises')
 
 const {
   IS_PRODUCTION,
@@ -51,27 +45,14 @@ const fail = (message) => {
 const mode = argv[0]
 if (!['plan', 'apply', 'rollback'].includes(mode))
   fail(
-    'Usage: priceChange2027ProlongPrice.js plan|apply|rollback [--result apply.json | --all] [--out dir]',
+    'Usage: priceChange2027ProlongPrice.js plan|apply|rollback [--confirm phrase] [--force]',
   )
-const out =
-  option('--out') || path.join(os.homedir(), 'price-change-2027-migration')
-const resultFile = option('--result')
-if (mode === 'rollback' && !resultFile && !argv.includes('--all'))
-  fail('rollback needs --result <apply.json> or --all')
-
-const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
 
 async function confirm(pgdb, phrase) {
   const db = await pgdb.queryOneField('SELECT current_database()')
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  })
-  const answer = await rl.question(
-    `Database "${db}". This CHANGES the PROLONG price.\nType "${phrase}" to continue: `,
-  )
-  rl.close()
-  if (answer.trim() !== phrase) fail('Not confirmed – aborting.')
+  console.log(`database "${db}"`)
+  if (option('--confirm') !== phrase)
+    fail(`this changes the PROLONG price – pass --confirm "${phrase}"`)
 }
 
 async function plan(pgdb) {
@@ -114,24 +95,10 @@ async function apply(pgdb) {
   await plan(pgdb)
   await confirm(pgdb, CONFIRM_APPLY)
   const ids = await switchProlongPrice(pgdb)
-  fs.mkdirSync(out, { recursive: true })
-  const file = path.join(out, `prolong-price-apply-${stamp()}.json`)
-  fs.writeFileSync(
-    file,
-    JSON.stringify(
-      {
-        kind: 'price-change-2027-prolong-price',
-        database: await pgdb.queryOneField('SELECT current_database()'),
-        at: new Date().toISOString(),
-        options: ids,
-      },
-      null,
-      2,
-    ),
-  )
   console.log(
-    `switched ${ids.length} option(s) to ${NEW_TOTAL}\nresult: ${file}`,
+    `switched ${ids.length} option(s) to ${NEW_TOTAL}: ${ids.join(', ')}`,
   )
+  await plan(pgdb)
 }
 
 async function rollback(pgdb) {
@@ -139,20 +106,9 @@ async function rollback(pgdb) {
     fail(
       'the job switches back until 01.01.2027 12:00 – unschedule price-change-2027:prolong-price first',
     )
-  let ids
-  if (resultFile) {
-    const r = JSON.parse(fs.readFileSync(resultFile, 'utf8'))
-    if (r.kind !== 'price-change-2027-prolong-price')
-      fail(`${resultFile} is not a prolong price result`)
-    const db = await pgdb.queryOneField('SELECT current_database()')
-    if (db !== r.database)
-      fail(`result is from database "${r.database}", this is "${db}"`)
-    ids = r.options
-  } else {
-    ids = (await listProlongOptions(pgdb))
-      .filter((o) => o.target && o.price === NEW_TOTAL)
-      .map((o) => o.id)
-  }
+  const ids = (await listProlongOptions(pgdb))
+    .filter((o) => o.target && o.price === NEW_TOTAL)
+    .map((o) => o.id)
   console.log(`rollback ${ids.length} option(s) ${NEW_TOTAL} → ${OLD_TOTAL}`)
   if (ids.length === 0) return
   await confirm(pgdb, CONFIRM_ROLLBACK)
