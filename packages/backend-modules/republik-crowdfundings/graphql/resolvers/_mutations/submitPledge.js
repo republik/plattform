@@ -389,7 +389,9 @@ module.exports = async (_, args, context) => {
         plo.accessGranted = pko.accessGranted
         // price change 2027: a kept 240.– is stored as 260.– item price with
         // −20.– donation (reduction), so receipt mail and analytics add up
-        if (keptOption(plo) && !pko.userPrice) {
+        // (the PROLONG ABO option has userPrice: only if 240.– was taken)
+        const kept = keptOption(plo)
+        if (kept && plo.price === kept.price) {
           plo.price = pko.price
         }
 
