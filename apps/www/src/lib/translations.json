@@ -4244,10 +4244,6 @@
       "value": "Debattenbeiträge"
     },
     {
-      "key": "search/filter/audioSourceKind/readAloud",
-      "value": "Vorgelesen"
-    },
-    {
       "key": "search/sort/relevance",
       "value": "Relevanz"
     },

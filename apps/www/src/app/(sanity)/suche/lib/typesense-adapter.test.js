@@ -12,13 +12,12 @@ import { t } from '@/lib/withT'
 
 const kind = (name) => KINDS.find((descriptor) => descriptor.kind === name)
 
-// One entry per KINDS descriptor, in order: Document, Audio, User, Comment.
+// One entry per KINDS descriptor, in order: Document, User, Comment.
 const multiSearchResults = ({
   documents = { found: 0, hits: [] },
-  audio = { found: 0, hits: [] },
   users = { found: 0, hits: [] },
   comments = { found: 0, hits: [] },
-} = {}) => [documents, audio, users, comments]
+} = {}) => [documents, users, comments]
 
 const articleHit = (document, highlights = []) => ({ document, highlights })
 
@@ -27,7 +26,6 @@ describe('filterToDescriptor', () => {
     [{ key: 'type', value: 'Document' }, 'Document'],
     [{ key: 'type', value: 'User' }, 'User'],
     [{ key: 'type', value: 'Comment' }, 'Comment'],
-    [{ key: 'audioSourceKind', value: 'readAloud' }, 'Audio'],
   ])('maps %o to the %s descriptor', (filter, name) => {
     expect(filterToDescriptor(filter)).toBe(kind(name))
   })
@@ -37,12 +35,6 @@ describe('filterToDescriptor', () => {
     expect(filterToDescriptor({ key: 'nope', value: 'nope' })).toBe(
       kind('Document'),
     )
-  })
-
-  it('routes both article tabs at the same collection', () => {
-    expect(kind('Document').collectionName).toBe('articles')
-    expect(kind('Audio').collectionName).toBe('articles')
-    expect(kind('Audio').filterBy).toBe('hasAudio:true')
   })
 })
 
@@ -117,7 +109,6 @@ describe('buildSearchResult — aggregations', () => {
     const result = buildSearchResult(
       multiSearchResults({
         documents: { found: 10, hits: [] },
-        audio: { found: 4, hits: [] },
         users: { found: 3, hits: [] },
         comments: { found: 2, hits: [] },
       }),
@@ -133,11 +124,6 @@ describe('buildSearchResult — aggregations', () => {
           { value: 'User', count: 3 },
           { value: 'Comment', count: 2 },
         ],
-      },
-      {
-        key: 'audioSourceKind',
-        count: 4,
-        buckets: [{ value: 'readAloud', count: 4 }],
       },
     ])
   })
@@ -328,7 +314,6 @@ describe('runSearch — key without comments access', () => {
   it('leaves comments out of the multi_search (Typesense 401s the whole request otherwise)', async () => {
     const { client, perform } = makeClient([
       { found: 3, hits: [] },
-      { found: 1, hits: [] },
       { found: 2, hits: [] },
     ])
 
@@ -336,13 +321,12 @@ describe('runSearch — key without comments access', () => {
 
     const { searches } = perform.mock.calls[0][0]
     expect(searches.map((s) => s.collection)).not.toContain('republik-comments')
-    expect(searches).toHaveLength(3)
+    expect(searches).toHaveLength(2)
   })
 
   it('omits the comment aggregation bucket', async () => {
     const { client } = makeClient([
       { found: 3, hits: [] },
-      { found: 1, hits: [] },
       { found: 2, hits: [] },
     ])
 
@@ -359,7 +343,6 @@ describe('runSearch — key without comments access', () => {
   it('falls back to Document when the url filter selects Comment', async () => {
     const { client, perform } = makeClient([
       { found: 3, hits: [] },
-      { found: 1, hits: [] },
       { found: 2, hits: [] },
     ])
 
@@ -374,8 +357,8 @@ describe('runSearch — key without comments access', () => {
   })
 
   it('searches every kind when no collections are given', async () => {
-    const { client, perform } = makeClient([{}, {}, {}, {}])
+    const { client, perform } = makeClient([{}, {}, {}])
     await runSearch(client, { searchQuery: 'x' })
-    expect(perform.mock.calls[0][0].searches).toHaveLength(4)
+    expect(perform.mock.calls[0][0].searches).toHaveLength(3)
   })
 })

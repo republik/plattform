@@ -20,8 +20,7 @@ export function LiveState({
   onClickSearchResults,
 }) {
   const { t } = useTranslation()
-  // Overall count across all tabs -- "type" already sums Document+User+Comment
-  // without double-counting Audio, which is a subset of Document.
+  // Overall count across all tabs -- "type" sums Document+User+Comment.
   const totalCount = dataAggregations.search?.aggregations?.find(
     (aggregation) => aggregation.key === 'type',
   )?.count
