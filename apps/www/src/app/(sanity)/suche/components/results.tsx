@@ -10,9 +10,7 @@ import { DocumentResult } from './results/document-result'
 import { ProfileResult } from './results/profile-result'
 import { CommentResult } from './results/comment-result'
 
-// The Audio tab reads the same `articles` collection through the same
-// buildDocumentEntity as the Document tab (see typesense-adapter.js), so
-// every entity here is one of these three kinds -- never literally 'Audio'.
+// Every entity from typesense-adapter.js is one of these three kinds.
 const RESULT_COMPONENTS = {
   Document: DocumentResult,
   User: ProfileResult,

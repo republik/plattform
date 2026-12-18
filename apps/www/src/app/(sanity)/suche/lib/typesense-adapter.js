@@ -141,12 +141,10 @@ const COLLECTIONS = {
   },
 }
 
-// Document and Audio both read `articles`, Audio filtered to hasAudio:true.
-// Every search fires all four in one multi_search (for the tab counts),
+// Every search fires all kinds in one multi_search (for the tab counts),
 // returning hits/pageInfo only for the selected one.
 const KIND_COLLECTIONS = {
   Document: { ...COLLECTIONS.articles, filterBy: undefined },
-  Audio: { ...COLLECTIONS.articles, filterBy: 'hasAudio:true' },
   User: { ...COLLECTIONS.users, filterBy: undefined },
   Comment: { ...COLLECTIONS.comments, filterBy: undefined },
 }
@@ -197,8 +195,8 @@ const buildRequest = (descriptor, { searchQuery, sort, selected, page }) => {
   }
 }
 
-// Kinds sharing a filter key share an aggregation: type covers
-// Document/User/Comment, audioSourceKind covers Audio on its own.
+// Kinds sharing a filter key share an aggregation (today: type covers
+// Document/User/Comment).
 const buildAggregations = (foundByKind, kinds) => {
   const byFilterKey = new Map()
   kinds.forEach((descriptor) => {
@@ -249,7 +247,7 @@ export const buildSearchResult = (
 }
 
 /**
- * Runs one multi_search across articles/articles(hasAudio)/users/comments and
+ * Runs one multi_search across articles/users/comments and
  * reshapes the response (see buildSearchResult).
  *
  * `collections` lists the logical collections the search key may reach.

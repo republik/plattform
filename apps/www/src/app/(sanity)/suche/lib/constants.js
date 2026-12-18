@@ -5,7 +5,6 @@
 // `key` and `value`.
 export const SUPPORTED_FILTERS = [
   { kind: 'Document', key: 'type', value: 'Document' },
-  { kind: 'Audio', key: 'audioSourceKind', value: 'readAloud' },
   { kind: 'User', key: 'type', value: 'User' },
   { kind: 'Comment', key: 'type', value: 'Comment' },
 ]
