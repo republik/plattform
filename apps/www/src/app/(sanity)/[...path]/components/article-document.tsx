@@ -12,6 +12,7 @@ import { AutomaticRecommendations } from '@/app/(sanity)/components/next-reads/a
 import { EditorsRecommendations } from '@/app/(sanity)/components/next-reads/editors-recommendations'
 import PaynoteInline from '@/app/(sanity)/components/paynotes/paynote/paynote-inline'
 import { WelcomeBanner } from '@/app/(sanity)/components/paynotes/paynotes-in-trial/welcome'
+import RegwallInline from '@/app/(sanity)/components/paynotes/regwall/inline'
 import { EditorialImage } from '@/app/(sanity)/components/portable-text/editorial-image'
 import { hasContent } from '@/app/(sanity)/components/portable-text/helpers/hasContent'
 import { InlinePortableText } from '@/app/(sanity)/components/portable-text/render'
@@ -130,6 +131,7 @@ export default async function ArticleDocument({
           ) : (
             <>
               <ContentWall
+                documentId={documentId}
                 readingAccess={readingAccess}
                 excerpt={
                   <ArticlePortableText value={article.content?.slice(0, 3)} />
@@ -143,6 +145,7 @@ export default async function ArticleDocument({
               <ArticleBottomActions article={article} />
 
               <PaynoteInline />
+              <RegwallInline />
             </>
           )}
 

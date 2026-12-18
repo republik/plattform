@@ -3,8 +3,6 @@ import '@republik/theme/styles.css'
 import '@/globals.css'
 import '@/lib/polyfill'
 import CampaignPaynote from '@/app/(sanity)/components/paynotes/campaign/campaign-paynote'
-
-import { PaynoteOverlay } from '@/app/(sanity)/components/paynotes/paynote/paynote-overlay'
 import { PaynotesProvider } from '@/app/(sanity)/components/paynotes/paynotes-context'
 import { IpAllowlistBanner } from '@/app/components/ip-allowlist-banner'
 import { AnalyticsProvider } from '@/app/lib/analytics/provider'
@@ -76,7 +74,6 @@ const WebApp = ({
                         />
                         <AudioPlayerOrchestrator />
                         <SyncUTMToSessionStorage />
-                        <PaynoteOverlay />
                         <CampaignPaynote />
                       </PaynotesProvider>
                     </ColorContextProvider>
