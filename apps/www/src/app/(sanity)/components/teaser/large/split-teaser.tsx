@@ -288,9 +288,7 @@ export function SplitTeaser({
         <p className={teaserLead}>
           <InlinePortableText value={teaser.description} />
         </p>
-        <p className={teaserByline}>
-          <InlinePortableText value={teaser.byline} />
-        </p>
+        <p className={teaserByline}>{teaser.byline}</p>
         <TeaserAudioPlayButton
           audioItem={teaser.audioItem}
           align={teaser.textAlignment === 'CENTER' ? 'center' : 'left'}
