@@ -1,5 +1,4 @@
 import { AUDIO_ITEM_FRAGMENT } from '@/app/(sanity)/groq/audio-queue-items-query'
-import { BYLINE_FRAGMENT } from '@/app/(sanity)/groq/byline-fragment'
 import { TEASER_LARGE_FRAGMENT_QUERY_RESULT } from '@/sanity.types'
 import { defineQuery } from 'next-sanity'
 
@@ -30,7 +29,7 @@ export const TEASER_LARGE_FRAGMENT = /* groq */ `
     layout,
     "title": coalesce(title, target[0]->title),
     "description": coalesce(description, target[0]->description),
-    "byline": coalesce(${BYLINE_FRAGMENT}, target[0]->${BYLINE_FRAGMENT}),
+    "byline": pt::text(coalesce(byline, target[0]->byline)),
     "image": coalesce(image, target[0]->image),
     imageCredits,
     imagePosition,

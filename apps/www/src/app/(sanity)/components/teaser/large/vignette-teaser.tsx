@@ -192,9 +192,7 @@ export function VignetteTeaser({
         <p className={teaserLead}>
           <InlinePortableText value={teaser.description} />
         </p>
-        <p className={teaserByline}>
-          <InlinePortableText value={teaser.byline} />
-        </p>
+        <p className={teaserByline}>{teaser.byline}</p>
         <TeaserAudioPlayButton audioItem={teaser.audioItem} align='center' />
       </div>
     </div>
