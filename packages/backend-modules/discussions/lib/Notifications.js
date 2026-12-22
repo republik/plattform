@@ -192,8 +192,8 @@ const submitComment = async (comment, discussion, context, testUsers) => {
         )
 
         return (
-          discussionPreference?.notificationOption !== 'NONE' ??
-          subscriber._raw.defaultDiscussionNotificationOption !== 'NONE'
+          (discussionPreference?.notificationOption ??
+            subscriber._raw.defaultDiscussionNotificationOption) !== 'NONE'
         )
       })
       .forEach((subscriber) => {
