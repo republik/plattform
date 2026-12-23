@@ -8106,6 +8106,74 @@
     {
       "key": "follow/author/NONE/action",
       "value": "Folgen"
+    },
+    {
+      "key": "article/actions/share/label",
+      "value": "Teilen"
+    },
+    {
+      "key": "article/actions/share/note",
+      "value": "Teilen Sie den Link zu diesem Beitrag mit anderen. Ohne Republik-Abo nur eingeschränkt lesbar."
+    },
+    {
+      "key": "article/actions/share/giftTeaser/title",
+      "value": "Oder verschenken?"
+    },
+    {
+      "key": "article/actions/share/giftTeaser/description",
+      "value": "Freier Zugang zum gesamten Beitrag."
+    },
+    {
+      "key": "article/actions/share/email",
+      "value": "E-Mail"
+    },
+    {
+      "key": "article/actions/link/copy",
+      "value": "Link kopieren"
+    },
+    {
+      "key": "article/actions/link/copied",
+      "value": "Link kopiert"
+    },
+    {
+      "key": "article/actions/gift/label",
+      "value": "Verschenken"
+    },
+    {
+      "key": "article/actions/gift/title",
+      "value": "Beitrag verschenken"
+    },
+    {
+      "key": "article/actions/gift/membersOnly",
+      "value": "Nur für Mitglieder"
+    },
+    {
+      "key": "article/actions/gift/note",
+      "value": "Geben Sie anderen freien Zugang zu diesem Beitrag. Der Geschenk-Link ist zwei Wochen lang gültig."
+    },
+    {
+      "key": "article/actions/gift/loading",
+      "value": "Link wird erstellt ..."
+    },
+    {
+      "key": "article/actions/gift/error",
+      "value": "Der Geschenk-Link konnte nicht erstellt werden. Bitte versuchen Sie es später noch einmal."
+    },
+    {
+      "key": "paynotes/gift/title",
+      "value": "Jemand denkt an Sie ..."
+    },
+    {
+      "key": "paynotes/gift/description",
+      "value": "... und hat Ihnen den Zugang zu diesem Beitrag geschenkt. Wir wünschen Ihnen eine spannende Lektüre und anregende Gespräche!"
+    },
+    {
+      "key": "paynotes/gift/cta",
+      "value": "Jetzt lesen oder hören"
+    },
+    {
+      "key": "paynotes/gift/expired/title",
+      "value": "Der Zugang zu diesem Artikel ist abgelaufen."
     }
   ]
 }

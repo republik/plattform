@@ -1,13 +1,13 @@
 import Link from '@/app/components/ui/link'
-import { usePathname } from 'next/navigation'
-
-import { css } from '@republik/theme/css'
 
 import { useTrackEvent } from '@/app/lib/analytics/event-tracking'
 
+import { useMe } from '@/lib/context/MeContext'
+
 import { useTranslation } from '@/lib/withT'
 
-import { useMe } from '@/lib/context/MeContext'
+import { css } from '@republik/theme/css'
+import { usePathname } from 'next/navigation'
 
 const Login = () => {
   const pathname = usePathname()
@@ -24,6 +24,7 @@ const Login = () => {
       {t.elements('regwall/login', {
         link: (
           <Link
+            key='login-link'
             href={`/anmelden?redirect=${encodeURIComponent(pathname)}`}
             onClick={() => {
               trackEvent({ action: 'Clicked login link' })
